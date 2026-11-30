@@ -54,3 +54,13 @@ def test_load_latest_log_prefers_newest_crash_report(tmp_path: Path) -> None:
 def test_empty_log_raises_tool_error() -> None:
     with pytest.raises(ToolError, match="empty"):
         parse_crash_log("   \n  ")
+
+
+def test_exception_message_fqcn_extracts_suspected_mod() -> None:
+    log = (
+        "java.lang.NoSuchMethodError: 'boolean net.irisshaders.iris.api.v0.IrisApi.isRendering()'\n"
+        "\tat net.minecraft.client.Minecraft.runTick(Minecraft.java:100)\n"
+    )
+    res = parse_crash_log(log)
+    assert res.crash_category == "version_mismatch"
+    assert "iris" in res.suspected_mods

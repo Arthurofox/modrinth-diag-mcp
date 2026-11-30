@@ -70,7 +70,9 @@ async def test_local_mode_registers_all_11_tools_and_executes_end_to_end(
                 "list_instances",
                 "inspect_instance_mods",
                 "read_mod_config",
+                "edit_mod_config",
                 "modify_instance_mods",
+                "list_snapshots",
                 "rollback_snapshot",
                 "bisect_crash",
             }

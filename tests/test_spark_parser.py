@@ -81,6 +81,9 @@ def test_parse_spark_json_children_refs_and_times_format() -> None:
     assert res.top_tick_consumers[0].mod_id == "distanthorizons"
     assert res.top_tick_consumers[0].method == "LodRenderer.render"
     assert res.top_tick_consumers[0].percent_tick == 70.0
+    assert len(res.top_mods) == 1
+    assert res.top_mods[0].mod_id == "distanthorizons"
+    assert res.top_mods[0].percent_tick == 70.0
 
 
 async def test_analyze_spark_source_remote_url_and_mode_guards(tmp_path: Path) -> None:

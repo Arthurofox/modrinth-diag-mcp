@@ -11,9 +11,9 @@ from mcp.server.mcpserver.exceptions import ToolError
 from modrinth_diag_mcp.bisector import bisect_crash
 from modrinth_diag_mcp.models import ModAction
 from modrinth_diag_mcp.modrinth import ModrinthClient
-from modrinth_diag_mcp.mutations import modify_instance_mods
+from modrinth_diag_mcp.mutations import edit_mod_config, modify_instance_mods
 from modrinth_diag_mcp.security import AllowedRoots
-from modrinth_diag_mcp.snapshots import restore_snapshot
+from modrinth_diag_mcp.snapshots import list_snapshots, restore_snapshot
 from tests.conftest import MockModrinthState, make_fabric_jar
 
 
@@ -142,3 +142,89 @@ def test_bisect_crash_full_binary_search_and_abort(
 
     with pytest.raises(ToolError, match="No active bisect session"):
         bisect_crash(str(inst), "report_crashed", [], roots)
+
+
+async def test_edit_mod_config_validation_snapshot_and_list_snapshots(
+    sandbox_roots: tuple[Path, AllowedRoots],
+) -> None:
+    root, roots = sandbox_roots
+    inst = _make_instance(root, "EditCfgPack")
+    cfg = inst / "config" / "sodium.json"
+    cfg.write_text('{"vsync": true}\n', encoding="utf-8")
+
+    # Invalid JSON rejected before any write.
+    with pytest.raises(ToolError, match="Invalid JSON syntax"):
+        edit_mod_config(str(inst), "sodium.json", "{broken", dry_run=False, allowed_roots=roots)
+
+    # Path traversal rejected.
+    with pytest.raises(ToolError, match="Path traversal rejected"):
+        edit_mod_config(str(inst), "../profile.json", "{}", dry_run=True, allowed_roots=roots)
+
+    # Dry run previews diff without mutating disk.
+    dry = edit_mod_config(
+        str(inst), "sodium.json", '{"vsync": false}\n', dry_run=True, allowed_roots=roots
+    )
+    assert dry.dry_run is True
+    assert dry.snapshot_id == "dry-run"
+    assert '"vsync": false' in dry.preview_diff
+    assert cfg.read_text(encoding="utf-8") == '{"vsync": true}\n'
+
+    # Apply creates snapshot, writes file, and list_snapshots finds it.
+    applied = edit_mod_config(
+        str(inst), "sodium.json", '{"vsync": false}\n', dry_run=False, allowed_roots=roots
+    )
+    assert applied.dry_run is False
+    assert applied.bytes_written > 0
+    assert cfg.read_text(encoding="utf-8") == '{"vsync": false}\n'
+
+    snaps = list_snapshots(inst)
+    assert len(snaps.snapshots) == 1
+    assert snaps.snapshots[0].snapshot_id == applied.snapshot_id
+    assert "edit_mod_config:sodium.json" in snaps.snapshots[0].reason
+
+    rb = restore_snapshot(inst, applied.snapshot_id)
+    assert rb.restored is True
+    assert cfg.read_text(encoding="utf-8") == '{"vsync": true}\n'
+
+
+async def test_modify_instance_mods_auto_resolves_required_dependencies(
+    sandbox_roots: tuple[Path, AllowedRoots],
+    mock_modrinth_state: MockModrinthState,
+    mock_modrinth_client: ModrinthClient,
+) -> None:
+    root, roots = sandbox_roots
+    inst = _make_instance(root, "DepPack")
+
+    mock_modrinth_state.add_project("P_DEP", "fabric-api", "Fabric API")
+    mock_modrinth_state.add_version(
+        version_id="V_DEP",
+        project_id="P_DEP",
+        version_number="0.100.0",
+        game_versions=["1.21.1"],
+        loaders=["fabric"],
+        filename="fabric-api-0.100.0.jar",
+        jar_bytes=b"fabric-api-bytes",
+    )
+    mock_modrinth_state.add_project("P_IRIS", "iris", "Iris")
+    mock_modrinth_state.add_version(
+        version_id="V_IRIS",
+        project_id="P_IRIS",
+        version_number="1.8.0",
+        game_versions=["1.21.1"],
+        loaders=["fabric"],
+        filename="iris-1.8.0.jar",
+        jar_bytes=b"iris-bytes",
+        dependencies=[{"project_id": "P_DEP", "dependency_type": "required"}],
+    )
+
+    applied = await modify_instance_mods(
+        str(inst),
+        [ModAction(op="install", target="iris")],
+        dry_run=False,
+        allowed_roots=roots,
+        client=mock_modrinth_client,
+        include_required_deps=True,
+    )
+    assert len(applied.applied_actions) == 2
+    assert (inst / "mods" / "iris-1.8.0.jar").is_file()
+    assert (inst / "mods" / "fabric-api-0.100.0.jar").is_file()

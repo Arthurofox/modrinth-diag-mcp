@@ -198,7 +198,7 @@ async def test_live_local_stdio_subprocess(tmp_path: Path) -> None:
     )
     async with Client(params) as client:
         tools = await client.list_tools()
-        assert len(tools.tools) == 11
+        assert len(tools.tools) == 13
 
         listed = await client.call_tool("list_instances", {})
         assert not listed.is_error
@@ -226,3 +226,4 @@ async def test_live_spark_profile_url() -> None:
         assert res.tps_avg > 0
         assert res.mspt_p95 > 0
         assert len(res.top_tick_consumers) > 0
+        assert len(res.top_mods) > 0
