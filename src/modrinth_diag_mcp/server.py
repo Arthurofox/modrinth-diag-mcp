@@ -20,6 +20,7 @@ from modrinth_diag_mcp.models import (
     BisectResult,
     CompatibilityMatrixResult,
     CrashAnalysisResult,
+    EditConfigResult,
     InspectModsResult,
     InstanceListResult,
     ModAction,
@@ -28,6 +29,7 @@ from modrinth_diag_mcp.models import (
     ProjectVersionsResult,
     RollbackResult,
     SearchResults,
+    SnapshotListResult,
     SparkAnalysisResult,
 )
 from modrinth_diag_mcp.modrinth import (
@@ -36,12 +38,16 @@ from modrinth_diag_mcp.modrinth import (
     compute_compatibility_matrix,
 )
 from modrinth_diag_mcp.mutations import (
+    edit_mod_config as run_edit_mod_config,
+)
+from modrinth_diag_mcp.mutations import (
     modify_instance_mods as run_modify_instance_mods,
 )
 from modrinth_diag_mcp.mutations import (
     read_mod_config as run_read_mod_config,
 )
 from modrinth_diag_mcp.security import AllowedRoots, resolve_safe_path
+from modrinth_diag_mcp.snapshots import list_snapshots as run_list_snapshots
 from modrinth_diag_mcp.snapshots import restore_snapshot
 from modrinth_diag_mcp.spark_parser import analyze_spark_source
 
@@ -225,19 +231,43 @@ def create_server(
     # ------------------------------------------------------------------
 
     @mcp.tool()
+    def edit_mod_config(
+        instance_path: str,
+        config_filename: str,
+        new_content: str,
+        dry_run: bool = True,
+    ) -> EditConfigResult:
+        """Safely edit a config file inside config/ with JSON/TOML validation, diff preview, and auto-snapshot."""
+        return run_edit_mod_config(
+            instance_path=instance_path,
+            config_filename=config_filename,
+            new_content=new_content,
+            dry_run=dry_run,
+            allowed_roots=roots,
+        )
+
+    @mcp.tool()
     async def modify_instance_mods(
         instance_path: str,
         actions: list[ModAction],
         dry_run: bool = True,
+        include_required_deps: bool = True,
     ) -> ModifyModsResult:
-        """Install, update, disable, enable, or remove mods with automatic snapshot backup."""
+        """Install, update, disable, enable, or remove mods with automatic snapshot backup and optional dep resolution."""
         return await run_modify_instance_mods(
             instance_path=instance_path,
             actions=actions,
             dry_run=dry_run,
             allowed_roots=roots,
             client=client,
+            include_required_deps=include_required_deps,
         )
+
+    @mcp.tool()
+    def list_snapshots(instance_path: str) -> SnapshotListResult:
+        """List available backup snapshots (newest first) for an instance."""
+        inst_dir = resolve_safe_path(instance_path, roots, must_exist=True)
+        return run_list_snapshots(inst_dir)
 
     @mcp.tool()
     def rollback_snapshot(instance_path: str, snapshot_id: str) -> RollbackResult:

@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import difflib
+import json
+import os
+import tempfile
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -10,7 +15,13 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from modrinth_diag_mcp.instances import infer_instance_loader_and_version
 from modrinth_diag_mcp.mod_inspector import read_jar_metadata, sha512_file
-from modrinth_diag_mcp.models import AppliedAction, ModAction, ModConfigResult, ModifyModsResult
+from modrinth_diag_mcp.models import (
+    AppliedAction,
+    EditConfigResult,
+    ModAction,
+    ModConfigResult,
+    ModifyModsResult,
+)
 from modrinth_diag_mcp.modrinth import ModrinthClient
 from modrinth_diag_mcp.security import (
     AllowedRoots,
@@ -122,6 +133,90 @@ def read_mod_config(
     )
 
 
+def _validate_config_syntax(ext: str, content: str, filename: str) -> None:
+    if ext == ".json":
+        try:
+            json.loads(content)
+        except ValueError as exc:
+            raise ToolError(f"Invalid JSON syntax for '{filename}': {exc}") from exc
+    elif ext == ".toml":
+        try:
+            tomllib.loads(content)
+        except tomllib.TOMLDecodeError as exc:
+            raise ToolError(f"Invalid TOML syntax for '{filename}': {exc}") from exc
+
+
+def edit_mod_config(
+    instance_path: str,
+    config_filename: str,
+    new_content: str,
+    dry_run: bool,
+    allowed_roots: AllowedRoots,
+) -> EditConfigResult:
+    """Safely update a config file inside <game_dir>/config/ with syntax check and auto-snapshot."""
+    instance_dir = resolve_safe_path(instance_path, allowed_roots, must_exist=True)
+    if not instance_dir.is_dir():
+        raise ToolError(f"Instance path is not a directory: '{instance_dir}'.")
+
+    config_dir = resolve_game_dir(instance_dir) / "config"
+    target = resolve_inside_dir(config_dir, config_filename, must_exist=False)
+    if target.exists() and not target.is_file():
+        raise ToolError(f"Config target is not a regular file: '{target}'.")
+
+    ext = target.suffix.lower()
+    if ext not in _ALLOWED_CONFIG_EXTS:
+        allowed = ", ".join(sorted(_ALLOWED_CONFIG_EXTS))
+        raise ToolError(f"Unsupported config extension '{ext}'. Allowed: {allowed}.")
+
+    _validate_config_syntax(ext, new_content, config_filename)
+
+    old_content = target.read_text(encoding="utf-8", errors="replace") if target.is_file() else ""
+    diff_lines = list(
+        difflib.unified_diff(
+            old_content.splitlines(),
+            new_content.splitlines(),
+            fromfile=f"a/{config_filename}",
+            tofile=f"b/{config_filename}",
+            lineterm="",
+        )
+    )
+    preview_diff = "\n".join(diff_lines)
+    if len(preview_diff) > 8192:
+        preview_diff = preview_diff[:8192] + "\n... (diff truncated)"
+
+    encoded = new_content.encode("utf-8")
+    if dry_run:
+        return EditConfigResult(
+            path=str(target),
+            format=_ALLOWED_CONFIG_EXTS[ext],
+            snapshot_id="dry-run",
+            dry_run=True,
+            preview_diff=preview_diff or "(no changes)",
+            bytes_written=0,
+        )
+
+    snapshot_id = create_snapshot(instance_dir, reason=f"edit_mod_config:{config_filename}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".cfg-", suffix=".tmp", dir=target.parent)
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        tmp_path.write_bytes(encoded)
+        tmp_path.replace(target)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+    return EditConfigResult(
+        path=str(target),
+        format=_ALLOWED_CONFIG_EXTS[ext],
+        snapshot_id=snapshot_id,
+        dry_run=False,
+        preview_diff=preview_diff or "(no changes)",
+        bytes_written=len(encoded),
+    )
+
+
 def _ensure_safe_filename(name: str) -> str:
     if not name or "/" in name or "\\" in name or "\x00" in name or name in (".", ".."):
         raise ToolError(f"Unsafe filename returned from Modrinth: '{name}'.")
@@ -223,6 +318,8 @@ async def modify_instance_mods(
     dry_run: bool,
     allowed_roots: AllowedRoots,
     client: ModrinthClient,
+    *,
+    include_required_deps: bool = True,
 ) -> ModifyModsResult:
     """Apply or dry-run install/update/disable/enable/remove actions with automatic snapshots."""
     if not actions:
@@ -240,18 +337,23 @@ async def modify_instance_mods(
     if (mc_version is None or loader is None) and any(
         a.op in ("install", "update") and not a.version_id for a in actions
     ):
-            warnings.append(
-                "Could not auto-detect mc_version/loader from instance metadata; selecting latest unfiltered Modrinth version."
-            )
+        warnings.append(
+            "Could not auto-detect mc_version/loader from instance metadata; selecting latest unfiltered Modrinth version."
+        )
 
-    # Pre-resolve Modrinth slugs for installed active JARs if any update action needs slug matching.
+    # Pre-resolve Modrinth slugs & installed project IDs for installed active JARs when needed.
     slug_to_file: dict[str, Path] = {}
-    if any(a.op == "update" for a in actions) and mods_dir.is_dir():
+    installed_project_ids: set[str] = set()
+    need_hash_scan = any(
+        a.op == "update" or (a.op == "install" and include_required_deps) for a in actions
+    )
+    if need_hash_scan and mods_dir.is_dir():
         active_jars = [p for p in mods_dir.iterdir() if p.is_file() and p.name.endswith(".jar")]
         if active_jars:
             digest_to_path = {sha512_file(p): p for p in active_jars}
             ver_map = await client.get_versions_by_hashes(list(digest_to_path.keys()))
             pids = [str(v["project_id"]) for v in ver_map.values() if v.get("project_id")]
+            installed_project_ids.update(pids)
             projs = await client.get_projects(pids) if pids else {}
             for digest, vobj in ver_map.items():
                 proj = projs.get(str(vobj["project_id"])) or {}
@@ -260,6 +362,7 @@ async def modify_instance_mods(
                     slug_to_file[str(slug).lower()] = digest_to_path[digest]
 
     planned: list[_PlannedOp] = []
+    queued_install_pids: set[str] = set()
     for act in actions:
         if act.op == "disable":
             src = _find_local_jar(mods_dir, act.target, include_active=True, include_disabled=False)
@@ -287,6 +390,8 @@ async def modify_instance_mods(
             dst = resolve_inside_dir(mods_dir, filename)
             if dst.exists():
                 warnings.append(f"'{filename}' already exists and will be overwritten.")
+            if vobj.get("project_id"):
+                queued_install_pids.add(str(vobj["project_id"]))
             planned.append(
                 _PlannedOp(
                     act,
@@ -296,6 +401,38 @@ async def modify_instance_mods(
                     expected_sha512=digest,
                 )
             )
+            if include_required_deps:
+                for dep in vobj.get("dependencies") or []:
+                    dep_pid = dep.get("project_id")
+                    if dep.get("dependency_type") != "required" or not dep_pid:
+                        continue
+                    dep_pid_str = str(dep_pid)
+                    if dep_pid_str in installed_project_ids or dep_pid_str in queued_install_pids:
+                        continue
+                    try:
+                        dep_ver = await _resolve_target_version(
+                            client, dep_pid_str, dep.get("version_id"), mc_version, loader
+                        )
+                        dep_url, dep_file, dep_sha = _pick_primary_file(dep_ver)
+                        dep_dst = resolve_inside_dir(mods_dir, dep_file)
+                        queued_install_pids.add(dep_pid_str)
+                        planned.append(
+                            _PlannedOp(
+                                ModAction(
+                                    op="install",
+                                    target=dep_pid_str,
+                                    version_id=str(dep_ver.get("id")),
+                                ),
+                                f"Install required dependency {dep_file} (for {act.target}, version {dep_ver.get('version_number')})",
+                                dest_path=dep_dst,
+                                download_url=dep_url,
+                                expected_sha512=dep_sha,
+                            )
+                        )
+                    except ToolError as exc:
+                        warnings.append(
+                            f"Could not auto-resolve required dependency '{dep_pid_str}' for '{act.target}': {exc}"
+                        )
 
         elif act.op == "update":
             existing = _find_local_jar(

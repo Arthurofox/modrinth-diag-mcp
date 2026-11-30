@@ -6,8 +6,10 @@ An MCP (Model Context Protocol) server built with the official MCP Python SDK v2
 
 | Mode | Flag | Transport | Exposed Tools | Filesystem Access |
 | --- | --- | --- | --- | --- |
-| **Local** (default) | `--mode local` | `stdio` | All 11 tools | Strictly confined to `--allowed-roots` / `MODRINTH_MCP_ALLOWED_ROOTS` (or OS launcher defaults) |
+| **Local** (default) | `--mode local` | `stdio` | All 13 tools | Strictly confined to `--allowed-roots` / `MODRINTH_MCP_ALLOWED_ROOTS` (or OS launcher defaults) |
 | **Remote** | `--mode remote` | Streamable HTTP (`/mcp`, stateless) | 5 stateless tools only | None |
+
+> **Zero extra mods required:** Users do **not** need Spark (or any other mod) installed to use this MCP. `analyze_spark_profile` is completely optional and only used when you already have a Spark link or JSON export.
 
 ### Safety Guarantees
 - **Path-traversal confinement:** Every local read/write resolves paths and rejects `..`, null bytes, and symlinks escaping allowed instance roots.
@@ -110,9 +112,11 @@ uvx modrinth-diag-mcp --mode remote --host 0.0.0.0 --port 8000
 8. `read_mod_config` — Safely read `.toml`, `.json`, `.properties`, `.cfg`, `.yaml` files inside `config/` with 15 KB line-range pagination.
 
 ### D. Safe Mutation & Bisection Tools (Local Only)
-9. `modify_instance_mods` — `install`, `update`, `disable`, `enable`, or `remove` mods with `dry_run=True` default and automatic snapshot backup.
-10. `rollback_snapshot` — Restore `mods/` and `config/` to a prior `snapshot_id`.
-11. `bisect_crash` — Stateful $O(\log n)$ binary-search crash isolator (`start`, `report_crashed`, `report_worked`, `abort`) with `pinned_library_mods` and automatic snapshot restore on completion or abort.
+9. `edit_mod_config` — Safely edit `.toml`/`.json`/`.properties` files inside `config/` with `dry_run=True` diff preview, JSON/TOML syntax validation, and automatic snapshot backup.
+10. `modify_instance_mods` — `install` (with optional `include_required_deps=True`), `update`, `disable`, `enable`, or `remove` mods with `dry_run=True` default and automatic snapshot backup.
+11. `list_snapshots` — List available backup snapshots (newest first) with timestamps and reasons.
+12. `rollback_snapshot` — Restore `mods/` and `config/` to a prior `snapshot_id`.
+13. `bisect_crash` — Stateful $O(\log n)$ binary-search crash isolator (`start`, `report_crashed`, `report_worked`, `abort`) with `pinned_library_mods` and automatic snapshot restore on completion or abort.
 
 ---
 

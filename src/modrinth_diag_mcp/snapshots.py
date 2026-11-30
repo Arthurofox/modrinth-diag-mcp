@@ -11,7 +11,7 @@ from pathlib import Path
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp.models import RollbackResult
+from modrinth_diag_mcp.models import RollbackResult, SnapshotInfo, SnapshotListResult
 from modrinth_diag_mcp.security import resolve_game_dir, validate_safe_id
 
 _SNAPSHOT_ROOT_NAME = ".modrinth-mcp-snapshots"
@@ -112,3 +112,30 @@ def restore_snapshot(instance_dir: Path, snapshot_id: str) -> RollbackResult:
             shutil.copytree(backup_dir, live_dir, symlinks=False)
 
     return RollbackResult(restored=True, files_reverted=files_reverted)
+
+
+def list_snapshots(instance_dir: Path) -> SnapshotListResult:
+    """List available snapshots for an instance, newest first."""
+    snapshots_root = instance_dir / _SNAPSHOT_ROOT_NAME
+    if not snapshots_root.is_dir():
+        return SnapshotListResult(snapshots=[])
+
+    items: list[SnapshotInfo] = []
+    for entry in sorted(snapshots_root.iterdir(), key=lambda p: p.name, reverse=True):
+        if not entry.is_dir():
+            continue
+        manifest_path = entry / "manifest.json"
+        if not manifest_path.is_file():
+            continue
+        try:
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        items.append(
+            SnapshotInfo(
+                snapshot_id=str(data.get("snapshot_id") or entry.name),
+                created_at=str(data.get("created_at") or ""),
+                reason=str(data.get("reason") or ""),
+            )
+        )
+    return SnapshotListResult(snapshots=items)
