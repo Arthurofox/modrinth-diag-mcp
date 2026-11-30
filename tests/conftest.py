@@ -80,14 +80,33 @@ class MockModrinthState:
         self.cdn_files: dict[str, bytes] = {}
         self.fail_429_once_for: set[str] = set()
 
-    def add_project(self, pid: str, slug: str, title: str, downloads: int = 1000) -> None:
+    def add_project(
+        self,
+        pid: str,
+        slug: str,
+        title: str,
+        downloads: int = 1000,
+        *,
+        client_side: str = "required",
+        server_side: str = "optional",
+        description: str = "A Modrinth project",
+        body: str = "Project body",
+        wiki_url: str | None = None,
+    ) -> None:
         obj = {
             "id": pid,
             "slug": slug,
             "title": title,
+            "description": description,
+            "project_type": "mod",
+            "categories": ["optimization"],
             "downloads": downloads,
-            "client_side": "required",
-            "server_side": "optional",
+            "followers": 42,
+            "client_side": client_side,
+            "server_side": server_side,
+            "license": {"id": "MIT"},
+            "wiki_url": wiki_url,
+            "body": body,
         }
         self.projects[pid] = obj
         self.projects[slug] = obj

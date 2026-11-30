@@ -63,20 +63,35 @@ async def test_local_mode_registers_all_11_tools_and_executes_end_to_end(
             names = {t.name for t in listed.tools}
             assert names == {
                 "search_modrinth",
+                "get_project_details",
                 "get_project_versions",
                 "check_compatibility_matrix",
                 "analyze_crash_log",
                 "analyze_spark_profile",
                 "list_instances",
                 "inspect_instance_mods",
+                "list_mod_configs",
                 "read_mod_config",
                 "edit_mod_config",
                 "modify_instance_mods",
                 "migrate_instance_version",
+                "inspect_mrpack",
+                "export_mrpack",
                 "list_snapshots",
                 "rollback_snapshot",
                 "bisect_crash",
             }
+
+            prompts = await client.list_prompts()
+            prompt_names = {p.name for p in prompts.prompts}
+            assert prompt_names == {
+                "fix_crash",
+                "upgrade_modpack",
+                "diagnose_lag",
+                "prepare_server_pack",
+            }
+            got_prompt = await client.get_prompt("fix_crash", {"instance_path": str(inst)})
+            assert len(got_prompt.messages) >= 1
 
             r_search = await client.call_tool("search_modrinth", {"query": "sodium"})
             assert not r_search.is_error
@@ -122,11 +137,14 @@ async def test_remote_mode_exposes_only_5_stateless_tools_and_blocks_fs(
         names = {t.name for t in listed.tools}
         assert names == {
             "search_modrinth",
+            "get_project_details",
             "get_project_versions",
             "check_compatibility_matrix",
             "analyze_crash_log",
             "analyze_spark_profile",
         }
+        prompts = await client.list_prompts()
+        assert len(prompts.prompts) == 4
 
         r_raw = await client.call_tool(
             "analyze_crash_log",

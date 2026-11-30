@@ -21,6 +21,7 @@ from mcp.client.stdio import StdioServerParameters
 from modrinth_diag_mcp.mod_inspector import inspect_instance_mods
 from modrinth_diag_mcp.models import ModAction
 from modrinth_diag_mcp.modrinth import ModrinthClient, compute_compatibility_matrix
+from modrinth_diag_mcp.mrpack import export_mrpack, inspect_mrpack
 from modrinth_diag_mcp.mutations import modify_instance_mods
 from modrinth_diag_mcp.security import AllowedRoots
 from modrinth_diag_mcp.snapshots import restore_snapshot
@@ -42,6 +43,11 @@ async def test_live_modrinth_api_search_versions_and_matrix() -> None:
             "sodium", mc_version="1.21.1", loader="fabric", limit=5
         )
         assert any(hit.slug == "sodium" for hit in search_res.results)
+
+        details = await client.get_project_details("sodium")
+        assert details.slug == "sodium"
+        assert details.downloads > 0
+        assert details.description
 
         versions_res = await client.get_project_versions(
             "sodium", mc_version="1.21.1", loader="fabric"
@@ -104,6 +110,14 @@ async def test_live_install_inspect_and_rollback_in_sandbox(tmp_path: Path) -> N
         assert len(inspected.identified_mods) == 1
         assert inspected.identified_mods[0].slug == "ferrite-core"
 
+        # Live .mrpack export + inspect round-trip before rollback.
+        mrpack_out = tmp_path / "live-pack.mrpack"
+        exported = await export_mrpack(str(inst), str(mrpack_out), roots, client)
+        assert exported.modrinth_mod_count == 1
+        inspected_pack = inspect_mrpack(str(mrpack_out), roots)
+        assert inspected_pack.mod_count == 1
+        assert inspected_pack.mc_version == "1.21.1"
+
         # Rollback removes the installed JAR.
         rb = restore_snapshot(inst, applied.snapshot_id)
         assert rb.restored is True
@@ -156,6 +170,7 @@ async def test_live_remote_streamable_http_server() -> None:
             names = {t.name for t in tools.tools}
             assert names == {
                 "search_modrinth",
+                "get_project_details",
                 "get_project_versions",
                 "check_compatibility_matrix",
                 "analyze_crash_log",
@@ -198,7 +213,9 @@ async def test_live_local_stdio_subprocess(tmp_path: Path) -> None:
     )
     async with Client(params) as client:
         tools = await client.list_tools()
-        assert len(tools.tools) == 14
+        assert len(tools.tools) == 18
+        prompts = await client.list_prompts()
+        assert len(prompts.prompts) == 4
 
         listed = await client.call_tool("list_instances", {})
         assert not listed.is_error

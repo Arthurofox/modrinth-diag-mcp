@@ -12,7 +12,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from modrinth_diag_mcp.instances import discover_instances
 from modrinth_diag_mcp.mod_inspector import inspect_instance_mods, read_jar_metadata
 from modrinth_diag_mcp.modrinth import ModrinthClient
-from modrinth_diag_mcp.mutations import read_mod_config
+from modrinth_diag_mcp.mutations import list_mod_configs, read_mod_config
 from modrinth_diag_mcp.security import AllowedRoots
 from tests.conftest import MockModrinthState, make_fabric_jar, make_neoforge_jar
 
@@ -117,6 +117,48 @@ def test_discover_modern_modrinth_app_instances_table(tmp_path: Path) -> None:
     assert found[0].mod_count == 1
 
 
+def test_discover_curseforge_and_atlauncher_instances(tmp_path: Path) -> None:
+    cf_root = tmp_path / "curseforge"
+    cf_inst = cf_root / "AllTheMods"
+    (cf_inst / "mods").mkdir(parents=True)
+    make_neoforge_jar(cf_inst / "mods" / "a.jar", "mod_a", "Mod A")
+    (cf_inst / "minecraftinstance.json").write_text(
+        json.dumps(
+            {
+                "name": "All The Mods",
+                "gameVersion": "1.21.1",
+                "baseModLoader": {"name": "neoforge-21.1.72", "forgeVersion": "21.1.72"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    atl_root = tmp_path / "atlauncher"
+    atl_inst = atl_root / "FabPack"
+    (atl_inst / "mods").mkdir(parents=True)
+    make_fabric_jar(atl_inst / "mods" / "b.jar", "mod_b", "Mod B")
+    (atl_inst / "instance.json").write_text(
+        json.dumps(
+            {
+                "id": "1.21.4",
+                "launcher": {
+                    "name": "AT Fabric Pack",
+                    "loaderVersion": {"type": "Fabric", "version": "0.16.10"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    found = discover_instances(None, AllowedRoots([cf_root, atl_root]))
+    by_type = {i.launcher_type: i for i in found}
+    assert set(by_type) == {"curseforge", "atlauncher"}
+    assert by_type["curseforge"].loader == "neoforge"
+    assert by_type["curseforge"].mc_version == "1.21.1"
+    assert by_type["atlauncher"].loader == "fabric"
+    assert by_type["atlauncher"].mc_version == "1.21.4"
+
+
 def test_read_jar_metadata_handles_fabric_neoforge_and_corrupt(tmp_path: Path) -> None:
     fab = tmp_path / "fab.jar"
     make_fabric_jar(fab, "sodium", "Sodium", "0.6.0", depends={"fabric-api": "*"})
@@ -145,10 +187,12 @@ async def test_inspect_instance_mods_identifies_missing_deps_and_updates(
     inst = _build_prism_instance(root, "TestPack")
     mods_dir = inst / "minecraft" / "mods"
 
-    # Active identified mod (old version) with missing required Modrinth dep.
+    # Active identified mod (old version) with missing required Modrinth dep and client-only flag.
     old_jar = mods_dir / "sodium-0.5.8.jar"
     old_sha = make_fabric_jar(old_jar, "sodium", "Sodium", "0.5.8")
-    mock_modrinth_state.add_project("P_SODIUM", "sodium", "Sodium")
+    mock_modrinth_state.add_project(
+        "P_SODIUM", "sodium", "Sodium", client_side="required", server_side="unsupported"
+    )
     mock_modrinth_state.add_version(
         version_id="V_SODIUM_OLD",
         project_id="P_SODIUM",
@@ -190,6 +234,7 @@ async def test_inspect_instance_mods_identifies_missing_deps_and_updates(
     }
     assert len(res.available_updates) == 1
     assert res.available_updates[0].latest_version == "0.6.0"
+    assert res.client_only_mods == ["sodium-0.5.8.jar"]
 
 
 def test_read_mod_config_pagination_and_traversal_block(
@@ -213,3 +258,11 @@ def test_read_mod_config_pagination_and_traversal_block(
 
     with pytest.raises(ToolError, match="Path traversal rejected"):
         read_mod_config(str(inst), "../mmc-pack.json", roots)
+
+    (cfg_dir / "sub").mkdir()
+    (cfg_dir / "sub" / "sodium-options.json").write_text("{}", encoding="utf-8")
+    listed_all = list_mod_configs(str(inst), roots)
+    assert listed_all.total_count == 2
+    assert "sub/sodium-options.json" in listed_all.files
+    listed_filtered = list_mod_configs(str(inst), roots, query="sodium")
+    assert listed_filtered.files == ["sub/sodium-options.json"]

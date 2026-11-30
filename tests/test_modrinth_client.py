@@ -154,3 +154,23 @@ async def test_download_verified_file_rejects_bad_sha512(
             dest,
         )
     assert not dest.exists()
+
+
+async def test_get_project_details_truncates_large_body(
+    mock_modrinth_state: MockModrinthState,
+    mock_modrinth_client: ModrinthClient,
+) -> None:
+    mock_modrinth_state.add_project(
+        "P_BIG",
+        "bigmod",
+        "Big Mod",
+        description="A big optimization mod",
+        body="A" * 5000,
+        wiki_url="https://wiki.example.com/bigmod",
+    )
+    details = await mock_modrinth_client.get_project_details("bigmod")
+    assert details.project_id == "P_BIG"
+    assert details.license == "MIT"
+    assert details.wiki_url == "https://wiki.example.com/bigmod"
+    assert details.body_truncated is True
+    assert len(details.body) < 4100
