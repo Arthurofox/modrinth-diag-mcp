@@ -30,7 +30,7 @@ from modrinth_diag_mcp.models import (
 )
 from modrinth_diag_mcp.security import validate_modrinth_cdn_url
 
-DEFAULT_USER_AGENT = "modrinth-diag-mcp/0.1.0 (https://github.com/modrinth-diag-mcp)"
+DEFAULT_USER_AGENT = "Arthurofox/modrinth-diag-mcp/0.3.0 (https://github.com/Arthurofox/modrinth-diag-mcp)"
 MODRINTH_API_BASE = "https://api.modrinth.com/v2"
 _SHA512_RE = re.compile(r"^[0-9a-fA-F]{128}$")
 _BATCH_SIZE = 100

@@ -1,15 +1,21 @@
 [project]
 name = "modrinth-diag-mcp"
-version = "0.1.0"
-description = "MCP server for Modrinth search, crash/Spark diagnostics, instance inspection, safe mod mutations, and crash bisection"
+version = "0.3.0"
+description = "MCP server for Modrinth search, crash/Spark diagnostics, instance inspection, safe mod mutations, version migration, and crash bisection"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
+authors = [{ name = "Arthurofox" }]
 dependencies = [
     "mcp[cli]>=2.0.0",
     "httpx>=0.27",
     "pydantic>=2.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Arthurofox/modrinth-diag-mcp"
+Repository = "https://github.com/Arthurofox/modrinth-diag-mcp"
+Issues = "https://github.com/Arthurofox/modrinth-diag-mcp/issues"
 
 [project.optional-dependencies]
 dev = [
