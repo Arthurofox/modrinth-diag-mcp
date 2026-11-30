@@ -14,7 +14,7 @@ from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp.instances import infer_instance_loader_and_version
+from modrinth_diag_mcp.instances import detect_instance_metadata, infer_instance_loader_and_version
 from modrinth_diag_mcp.mod_inspector import read_jar_metadata, sha512_file
 from modrinth_diag_mcp.models import (
     AppliedAction,
@@ -34,7 +34,7 @@ from modrinth_diag_mcp.security import (
     resolve_inside_dir,
     resolve_safe_path,
 )
-from modrinth_diag_mcp.snapshots import create_snapshot
+from modrinth_diag_mcp.snapshots import create_snapshot, restore_snapshot
 
 _MAX_CONFIG_BYTES = 15 * 1024
 _ALLOWED_CONFIG_EXTS: dict[str, str] = {
@@ -548,21 +548,27 @@ async def modify_instance_mods(
     snapshot_id = create_snapshot(instance_dir, reason="modify_instance_mods")
     mods_dir.mkdir(parents=True, exist_ok=True)
 
-    for p in planned:
-        if p.action.op in ("disable", "enable"):
-            assert p.src_path is not None and p.dest_path is not None
-            p.src_path.replace(p.dest_path)
-        elif p.action.op == "remove":
-            assert p.remove_old_path is not None
-            p.remove_old_path.unlink()
-        elif p.action.op == "install":
-            assert p.download_url is not None and p.dest_path is not None
-            await client.download_verified_file(p.download_url, p.expected_sha512, p.dest_path)
-        elif p.action.op == "update":
-            assert p.download_url is not None and p.dest_path is not None
-            await client.download_verified_file(p.download_url, p.expected_sha512, p.dest_path)
-            if p.remove_old_path is not None and p.remove_old_path.exists():
+    try:
+        for p in planned:
+            if p.action.op in ("disable", "enable"):
+                assert p.src_path is not None and p.dest_path is not None
+                p.src_path.replace(p.dest_path)
+            elif p.action.op == "remove":
+                assert p.remove_old_path is not None
                 p.remove_old_path.unlink()
+            elif p.action.op == "install":
+                assert p.download_url is not None and p.dest_path is not None
+                await client.download_verified_file(p.download_url, p.expected_sha512, p.dest_path)
+            elif p.action.op == "update":
+                assert p.download_url is not None and p.dest_path is not None
+                await client.download_verified_file(p.download_url, p.expected_sha512, p.dest_path)
+                if p.remove_old_path is not None and p.remove_old_path.exists():
+                    p.remove_old_path.unlink()
+    except Exception as exc:
+        restore_snapshot(instance_dir, snapshot_id)
+        raise ToolError(
+            f"Mod mutation failed mid-batch ({exc}); automatically rolled back to snapshot '{snapshot_id}'."
+        ) from exc
 
     return ModifyModsResult(
         snapshot_id=snapshot_id,
@@ -665,9 +671,24 @@ def _update_instance_manifest_version(
             warnings.append("Failed to update mmc-pack.json; update MC version in Prism Launcher.")
             return
 
-    warnings.append(
-        f"Mods migrated for {target_mc_version} ({target_loader}), but launcher metadata (e.g. Modrinth App app.db) is read-only; switch the instance Minecraft version in your launcher UI."
-    )
+    meta = detect_instance_metadata(instance_dir)
+    ltype = meta.launcher_type if meta else "vanilla"
+    if ltype == "curseforge":
+        warnings.append(
+            f"Mods migrated for {target_mc_version} ({target_loader}). Next step in CurseForge App: open Profile Options and switch Minecraft version to {target_mc_version}."
+        )
+    elif ltype == "modrinth":
+        warnings.append(
+            f"Mods migrated for {target_mc_version} ({target_loader}). Next step in Modrinth App: open Instance Settings -> Installation and select Minecraft {target_mc_version}."
+        )
+    elif ltype == "atlauncher":
+        warnings.append(
+            f"Mods migrated for {target_mc_version} ({target_loader}). Next step in ATLauncher: edit/reinstall this instance for Minecraft {target_mc_version}."
+        )
+    else:
+        warnings.append(
+            f"Mods migrated for {target_mc_version} ({target_loader}); select Minecraft {target_mc_version} ({target_loader}) in your launcher."
+        )
 
 
 async def migrate_instance_version(
@@ -776,14 +797,20 @@ async def migrate_instance_version(
         reason=f"migrate_instance_version:{target_mc_version}-{resolved_loader}",
     )
 
-    for old_jar, url, dst, new_sha in downloads:
-        await client.download_verified_file(url, new_sha, dst)
-        if old_jar != dst and old_jar.exists():
-            old_jar.unlink()
+    try:
+        for old_jar, url, dst, new_sha in downloads:
+            await client.download_verified_file(url, new_sha, dst)
+            if old_jar != dst and old_jar.exists():
+                old_jar.unlink()
 
-    for jar in to_disable:
-        if jar.exists():
-            jar.replace(jar.with_name(jar.name + ".disabled"))
+        for jar in to_disable:
+            if jar.exists():
+                jar.replace(jar.with_name(jar.name + ".disabled"))
+    except Exception as exc:
+        restore_snapshot(instance_dir, snapshot_id)
+        raise ToolError(
+            f"Migration failed mid-batch ({exc}); automatically rolled back to snapshot '{snapshot_id}'."
+        ) from exc
 
     _update_instance_manifest_version(instance_dir, target_mc_version, resolved_loader, warnings)
 

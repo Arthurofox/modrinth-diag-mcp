@@ -63,7 +63,10 @@ docker run -p 8000:8000 modrinth-diag-mcp
 }
 ```
 
-### Claude Code (`.mcp.json`)
+### Claude Code (1-command CLI or `.mcp.json`)
+```bash
+claude mcp add modrinth-diag -- uvx modrinth-diag-mcp --mode local
+```
 ```json
 {
   "mcpServers": {

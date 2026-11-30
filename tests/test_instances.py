@@ -273,6 +273,40 @@ async def test_inspect_instance_mods_identifies_missing_deps_and_updates(
     assert res.client_only_mods == ["sodium-0.5.8.jar"]
 
 
+async def test_inspect_instance_mods_dedups_local_curseforge_dep_by_slug(
+    sandbox_roots: tuple[Path, AllowedRoots],
+    mock_modrinth_state: MockModrinthState,
+    mock_modrinth_client: ModrinthClient,
+) -> None:
+    root, roots = sandbox_roots
+    inst = _build_prism_instance(root, "MixedDepsPack")
+    mods_dir = inst / "minecraft" / "mods"
+
+    # Modrinth mod requiring P_BALM (slug='balm')
+    waystones = mods_dir / "waystones.jar"
+    make_neoforge_jar(waystones, "waystones", "Waystones", "21.1.0")
+    mock_modrinth_state.add_project("P_WAYSTONES", "waystones", "Waystones")
+    mock_modrinth_state.add_project("P_BALM", "balm", "Balm")
+    mock_modrinth_state.add_version(
+        version_id="V_WAY",
+        project_id="P_WAYSTONES",
+        version_number="21.1.0",
+        game_versions=["1.21.1"],
+        loaders=["neoforge"],
+        filename="waystones.jar",
+        jar_bytes=waystones.read_bytes(),
+        dependencies=[{"project_id": "P_BALM", "dependency_type": "required"}],
+    )
+
+    # Local/CurseForge copy of Balm (not in Modrinth hash map, but embedded modId='balm')
+    make_neoforge_jar(mods_dir / "balm-neoforge-cf.jar", "balm", "Balm", "21.0.0")
+
+    res = await inspect_instance_mods(
+        str(inst), check_updates=False, allowed_roots=roots, client=mock_modrinth_client
+    )
+    assert res.missing_required_deps == []
+
+
 def test_read_mod_config_pagination_and_traversal_block(
     sandbox_roots: tuple[Path, AllowedRoots],
 ) -> None:

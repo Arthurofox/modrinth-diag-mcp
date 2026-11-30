@@ -412,3 +412,44 @@ def test_snapshot_retention_prunes_oldest(sandbox_roots: tuple[Path, AllowedRoot
         create_snapshot(inst, reason=f"step-{i}", max_snapshots=3)
     snaps = list_snapshots(inst)
     assert len(snaps.snapshots) == 3
+
+
+async def test_modify_instance_mods_auto_rolls_back_on_mid_batch_failure(
+    sandbox_roots: tuple[Path, AllowedRoots],
+    mock_modrinth_state: MockModrinthState,
+    mock_modrinth_client: ModrinthClient,
+) -> None:
+    root, roots = sandbox_roots
+    inst = _make_instance(root, "AtomicPack")
+    mods_dir = inst / "mods"
+    make_fabric_jar(mods_dir / "mod_a.jar", "mod_a", "Mod A")
+
+    # Second action has a tampered SHA-512 so it fails mid-batch AFTER mod_a was disabled.
+    mock_modrinth_state.add_project("P_BAD", "badmod", "Bad Mod")
+    mock_modrinth_state.add_version(
+        version_id="V_BAD",
+        project_id="P_BAD",
+        version_number="1.0.0",
+        game_versions=["1.21.1"],
+        loaders=["fabric"],
+        filename="badmod.jar",
+        jar_bytes=b"bad-bytes",
+        sha512_override="0" * 128,
+    )
+
+    with pytest.raises(ToolError, match="automatically rolled back"):
+        await modify_instance_mods(
+            str(inst),
+            [
+                ModAction(op="disable", target="mod_a.jar"),
+                ModAction(op="install", target="badmod"),
+            ],
+            dry_run=False,
+            allowed_roots=roots,
+            client=mock_modrinth_client,
+        )
+
+    # mod_a.jar must be restored active and badmod.jar must not exist.
+    assert (mods_dir / "mod_a.jar").is_file()
+    assert not (mods_dir / "mod_a.jar.disabled").exists()
+    assert not (mods_dir / "badmod.jar").exists()

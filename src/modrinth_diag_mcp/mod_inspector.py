@@ -37,6 +37,10 @@ _BUILTIN_DEP_IDS = {
 }
 
 
+def _norm_id(value: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", value.lower())
+
+
 @dataclass
 class JarMetadata:
     """Embedded mod metadata extracted from a JAR archive."""
@@ -99,18 +103,24 @@ def _parse_neoforge_toml(raw_text: str) -> JarMetadata:
     )
 
 
-def read_jar_metadata(jar_path: Path) -> JarMetadata:
+def read_jar_metadata(jar_path: Path, *, preferred_loader: str | None = None) -> JarMetadata:
     """Safely read fabric.mod.json or META-INF/neoforge.mods.toml from a JAR."""
+    prefer_neoforge = preferred_loader in ("neoforge", "forge")
     try:
         with zipfile.ZipFile(jar_path, "r") as zf:
             names = set(zf.namelist())
-            if "fabric.mod.json" in names:
-                raw = zf.read("fabric.mod.json").decode("utf-8", errors="replace")
-                return _parse_fabric_json(raw)
-            for toml_name in ("META-INF/neoforge.mods.toml", "META-INF/mods.toml"):
-                if toml_name in names:
-                    raw = zf.read(toml_name).decode("utf-8", errors="replace")
-                    return _parse_neoforge_toml(raw)
+            order = (
+                ("META-INF/neoforge.mods.toml", "META-INF/mods.toml", "fabric.mod.json")
+                if prefer_neoforge
+                else ("fabric.mod.json", "META-INF/neoforge.mods.toml", "META-INF/mods.toml")
+            )
+            for entry in order:
+                if entry not in names:
+                    continue
+                raw = zf.read(entry).decode("utf-8", errors="replace")
+                if entry == "fabric.mod.json":
+                    return _parse_fabric_json(raw)
+                return _parse_neoforge_toml(raw)
     except (zipfile.BadZipFile, OSError, ValueError, tomllib.TOMLDecodeError):
         return JarMetadata()
     return JarMetadata()
@@ -146,9 +156,10 @@ async def inspect_instance_mods(
         p.name for p in mods_dir.iterdir() if p.is_file() and p.name.endswith(".jar.disabled")
     )
 
+    mc_version, loader, _ = infer_instance_loader_and_version(instance_dir)
     jar_records: list[tuple[Path, str, JarMetadata]] = []
     for jar in active_jars:
-        jar_records.append((jar, sha512_file(jar), read_jar_metadata(jar)))
+        jar_records.append((jar, sha512_file(jar), read_jar_metadata(jar, preferred_loader=loader)))
 
     hashes = [digest for _, digest, _ in jar_records]
     versions_by_hash = await client.get_versions_by_hashes(hashes) if hashes else {}
@@ -206,6 +217,37 @@ async def inspect_instance_mods(
             )
         )
 
+    # Resolve candidate missing Modrinth dependency project IDs to slugs so we can:
+    # 1) Avoid false positives when the dependency is installed locally (e.g. CurseForge JAR).
+    # 2) Report human-readable slugs instead of opaque 8-char project IDs when available.
+    installed_norm_ids = {_norm_id(mid) for mid in installed_mod_ids if mid}
+    installed_jar_stems = [_norm_id(jar.stem) for jar, _, _ in jar_records]
+    installed_norm_ids.update(installed_jar_stems)
+
+    def _is_locally_installed(slug_or_id: str) -> bool:
+        norm = _norm_id(slug_or_id)
+        if not norm:
+            return False
+        if norm in installed_norm_ids:
+            return True
+        return len(norm) >= 4 and any(stem.startswith(norm) for stem in installed_jar_stems)
+
+    candidate_dep_pids: list[str] = []
+    for _, digest, _ in jar_records:
+        vobj = versions_by_hash.get(digest)
+        if vobj is None:
+            continue
+        for dep in vobj.get("dependencies") or []:
+            dep_pid = dep.get("project_id")
+            if (
+                dep.get("dependency_type") == "required"
+                and dep_pid
+                and str(dep_pid) not in installed_project_ids
+            ):
+                candidate_dep_pids.append(str(dep_pid))
+
+    dep_projects = await client.get_projects(candidate_dep_pids) if candidate_dep_pids else {}
+
     # Check missing required dependencies from Modrinth version payloads & embedded metadata.
     missing_deps: list[MissingDepInfo] = []
     seen_missing: set[tuple[str, str]] = set()
@@ -223,22 +265,31 @@ async def inspect_instance_mods(
                     and dep_pid
                     and str(dep_pid) not in installed_project_ids
                 ):
-                        key = (mod_label, str(dep_pid))
-                        if key not in seen_missing:
-                            seen_missing.add(key)
-                            missing_deps.append(
-                                MissingDepInfo(
-                                    mod_name=mod_label,
-                                    missing_dep=str(dep_pid),
-                                    source="modrinth",
-                                )
+                    dep_pid_str = str(dep_pid)
+                    dep_proj = dep_projects.get(dep_pid_str) or {}
+                    dep_slug = str(dep_proj.get("slug") or "")
+                    if dep_slug and (
+                        _is_locally_installed(dep_slug)
+                        or _is_locally_installed(dep_slug.removesuffix("-api"))
+                    ):
+                        continue
+                    dep_label = dep_slug or dep_pid_str
+                    key = (mod_label, dep_label)
+                    if key not in seen_missing:
+                        seen_missing.add(key)
+                        missing_deps.append(
+                            MissingDepInfo(
+                                mod_name=mod_label,
+                                missing_dep=dep_label,
+                                source="modrinth",
                             )
+                        )
         else:
             mod_label = meta.mod_id or jar.name
             for dep_id in meta.required_deps:
                 if dep_id in _BUILTIN_DEP_IDS:
                     continue
-                if dep_id not in installed_mod_ids:
+                if dep_id not in installed_mod_ids and _norm_id(dep_id) not in installed_norm_ids:
                     key = (mod_label, dep_id)
                     if key not in seen_missing:
                         seen_missing.add(key)
@@ -252,7 +303,6 @@ async def inspect_instance_mods(
 
     available_updates: list[AvailableUpdate] = []
     if check_updates and identified_mods:
-        mc_version, loader, _ = infer_instance_loader_and_version(instance_dir)
         loaders = [loader] if loader else []
         game_versions = [mc_version] if mc_version else []
         updates_map = await client.get_updates_by_hashes(
