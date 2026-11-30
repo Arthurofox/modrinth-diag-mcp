@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Arthurofox/modrinth-mcp",
+  "title": "Modrinth MCP",
+  "description": "Modrinth search, crash/Spark diagnostics, modpack migration, .mrpack & O(log n) bisection",
+  "repository": {
+    "url": "https://github.com/Arthurofox/modrinth-mcp",
+    "source": "github"
+  },
+  "version": "1.0.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "modrinth-mcp",
+      "version": "1.0.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
