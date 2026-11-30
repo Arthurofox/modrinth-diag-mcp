@@ -1,6 +1,6 @@
 [project]
 name = "modrinth-diag-mcp"
-version = "0.3.0"
+version = "1.0.0"
 description = "MCP server for Modrinth search, crash/Spark diagnostics, instance inspection, safe mod mutations, version migration, and crash bisection"
 readme = "README.md"
 requires-python = ">=3.11"
