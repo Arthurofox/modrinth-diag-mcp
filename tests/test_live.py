@@ -198,7 +198,7 @@ async def test_live_local_stdio_subprocess(tmp_path: Path) -> None:
     )
     async with Client(params) as client:
         tools = await client.list_tools()
-        assert len(tools.tools) == 13
+        assert len(tools.tools) == 14
 
         listed = await client.call_tool("list_instances", {})
         assert not listed.is_error

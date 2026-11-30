@@ -72,6 +72,7 @@ async def test_local_mode_registers_all_11_tools_and_executes_end_to_end(
                 "read_mod_config",
                 "edit_mod_config",
                 "modify_instance_mods",
+                "migrate_instance_version",
                 "list_snapshots",
                 "rollback_snapshot",
                 "bisect_crash",
@@ -139,6 +140,12 @@ async def test_remote_mode_exposes_only_5_stateless_tools_and_blocks_fs(
 
         r_fs_spark = await client.call_tool("analyze_spark_profile", {"spark_url_or_file": "C:\\secret.json"})
         assert r_fs_spark.is_error
+
+        r_fs_compat = await client.call_tool(
+            "check_compatibility_matrix",
+            {"instance_path": "/etc/passwd", "target_mc_version": "1.21.4", "target_loader": "fabric"},
+        )
+        assert r_fs_compat.is_error
 
     # Verify streamable HTTP ASGI app builds cleanly.
     app = server.streamable_http_app()

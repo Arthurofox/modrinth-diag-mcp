@@ -11,9 +11,14 @@ from mcp.server.mcpserver.exceptions import ToolError
 from modrinth_diag_mcp.bisector import bisect_crash
 from modrinth_diag_mcp.models import ModAction
 from modrinth_diag_mcp.modrinth import ModrinthClient
-from modrinth_diag_mcp.mutations import edit_mod_config, modify_instance_mods
+from modrinth_diag_mcp.mutations import (
+    check_instance_compatibility,
+    edit_mod_config,
+    migrate_instance_version,
+    modify_instance_mods,
+)
 from modrinth_diag_mcp.security import AllowedRoots
-from modrinth_diag_mcp.snapshots import list_snapshots, restore_snapshot
+from modrinth_diag_mcp.snapshots import create_snapshot, list_snapshots, restore_snapshot
 from tests.conftest import MockModrinthState, make_fabric_jar
 
 
@@ -228,3 +233,182 @@ async def test_modify_instance_mods_auto_resolves_required_dependencies(
     assert len(applied.applied_actions) == 2
     assert (inst / "mods" / "iris-1.8.0.jar").is_file()
     assert (inst / "mods" / "fabric-api-0.100.0.jar").is_file()
+
+
+async def test_transitive_deps_and_incompatibility_warning(
+    sandbox_roots: tuple[Path, AllowedRoots],
+    mock_modrinth_state: MockModrinthState,
+    mock_modrinth_client: ModrinthClient,
+) -> None:
+    root, roots = sandbox_roots
+    inst = _make_instance(root, "TransitivePack")
+
+    # Existing mod that conflicts with mod_a.
+    conflict_jar = inst / "mods" / "optifine.jar"
+    make_fabric_jar(conflict_jar, "optifine", "OptiFine")
+    mock_modrinth_state.add_project("P_CONFLICT", "optifine", "OptiFine")
+    mock_modrinth_state.add_version(
+        version_id="V_CONFLICT",
+        project_id="P_CONFLICT",
+        version_number="1.0.0",
+        game_versions=["1.21.1"],
+        loaders=["fabric"],
+        filename="optifine.jar",
+        jar_bytes=conflict_jar.read_bytes(),
+    )
+
+    # Transitive chain: mod_a -> mod_b -> mod_c
+    mock_modrinth_state.add_project("P_C", "mod-c", "Mod C")
+    mock_modrinth_state.add_version(
+        version_id="V_C",
+        project_id="P_C",
+        version_number="1.0.0",
+        game_versions=["1.21.1"],
+        loaders=["fabric"],
+        filename="mod-c.jar",
+        jar_bytes=b"mod-c",
+    )
+    mock_modrinth_state.add_project("P_B", "mod-b", "Mod B")
+    mock_modrinth_state.add_version(
+        version_id="V_B",
+        project_id="P_B",
+        version_number="1.0.0",
+        game_versions=["1.21.1"],
+        loaders=["fabric"],
+        filename="mod-b.jar",
+        jar_bytes=b"mod-b",
+        dependencies=[{"project_id": "P_C", "dependency_type": "required"}],
+    )
+    mock_modrinth_state.add_project("P_A", "mod-a", "Mod A")
+    mock_modrinth_state.add_version(
+        version_id="V_A",
+        project_id="P_A",
+        version_number="1.0.0",
+        game_versions=["1.21.1"],
+        loaders=["fabric"],
+        filename="mod-a.jar",
+        jar_bytes=b"mod-a",
+        dependencies=[
+            {"project_id": "P_B", "dependency_type": "required"},
+            {"project_id": "P_CONFLICT", "dependency_type": "incompatible"},
+        ],
+    )
+
+    res = await modify_instance_mods(
+        str(inst),
+        [ModAction(op="install", target="mod-a")],
+        dry_run=False,
+        allowed_roots=roots,
+        client=mock_modrinth_client,
+        include_required_deps=True,
+    )
+    assert len(res.applied_actions) == 3
+    assert (inst / "mods" / "mod-a.jar").is_file()
+    assert (inst / "mods" / "mod-b.jar").is_file()
+    assert (inst / "mods" / "mod-c.jar").is_file()
+    assert any("Incompatibility detected" in w for w in res.warnings)
+
+
+async def test_check_instance_compatibility_and_migrate_instance_version(
+    sandbox_roots: tuple[Path, AllowedRoots],
+    mock_modrinth_state: MockModrinthState,
+    mock_modrinth_client: ModrinthClient,
+) -> None:
+    root, roots = sandbox_roots
+    inst = _make_instance(root, "MigratePack")
+    mods_dir = inst / "mods"
+
+    # Mod 1: upgradeable from 1.21.1 -> 1.21.4
+    j1 = mods_dir / "sodium-0.6.0.jar"
+    sha1 = make_fabric_jar(j1, "sodium", "Sodium", "0.6.0")
+    mock_modrinth_state.add_project("P_SODIUM", "sodium", "Sodium")
+    mock_modrinth_state.add_version(
+        version_id="V_SODIUM_OLD",
+        project_id="P_SODIUM",
+        version_number="0.6.0",
+        game_versions=["1.21.1"],
+        loaders=["fabric"],
+        filename="sodium-0.6.0.jar",
+        jar_bytes=j1.read_bytes(),
+    )
+    mock_modrinth_state.add_version(
+        version_id="V_SODIUM_NEW",
+        project_id="P_SODIUM",
+        version_number="0.7.0",
+        game_versions=["1.21.4"],
+        loaders=["fabric"],
+        filename="sodium-0.7.0.jar",
+        jar_bytes=b"sodium-0.7.0-bytes",
+        register_hash=False,
+    )
+    mock_modrinth_state.hash_to_update[sha1] = mock_modrinth_state.versions["V_SODIUM_NEW"]
+
+    # Mod 2: on Modrinth, but blocked (no 1.21.4 build)
+    j2 = mods_dir / "oldmod-1.0.jar"
+    make_fabric_jar(j2, "oldmod", "Old Mod", "1.0")
+    mock_modrinth_state.add_project("P_OLD", "oldmod", "Old Mod")
+    mock_modrinth_state.add_version(
+        version_id="V_OLD",
+        project_id="P_OLD",
+        version_number="1.0",
+        game_versions=["1.21.1"],
+        loaders=["fabric"],
+        filename="oldmod-1.0.jar",
+        jar_bytes=j2.read_bytes(),
+    )
+
+    # Mod 3: local-only JAR not on Modrinth
+    make_fabric_jar(mods_dir / "local-only.jar", "localonly", "Local Only", "1.0")
+
+    matrix = await check_instance_compatibility(
+        str(inst), "1.21.4", "fabric", roots, mock_modrinth_client
+    )
+    assert [c.slug for c in matrix.compatible] == ["sodium"]
+    assert matrix.missing_updates == ["oldmod"]
+    assert matrix.unidentified_local_jars == ["local-only.jar"]
+
+    dry = await migrate_instance_version(
+        str(inst),
+        target_mc_version="1.21.4",
+        target_loader=None,
+        dry_run=True,
+        disable_incompatible=True,
+        allowed_roots=roots,
+        client=mock_modrinth_client,
+    )
+    assert dry.dry_run is True
+    assert len(dry.upgraded) == 1
+    assert dry.blocked_mods == ["oldmod"]
+    assert dry.disabled_mods == ["oldmod-1.0.jar.disabled"]
+    assert j1.is_file() and j2.is_file()
+
+    applied = await migrate_instance_version(
+        str(inst),
+        target_mc_version="1.21.4",
+        target_loader=None,
+        dry_run=False,
+        disable_incompatible=True,
+        allowed_roots=roots,
+        client=mock_modrinth_client,
+    )
+    assert applied.dry_run is False
+    assert (mods_dir / "sodium-0.7.0.jar").is_file()
+    assert not j1.exists()
+    assert (mods_dir / "oldmod-1.0.jar.disabled").is_file()
+    assert (mods_dir / "local-only.jar").is_file()
+    assert json.loads((inst / "profile.json").read_text(encoding="utf-8"))["game_version"] == "1.21.4"
+
+    # Rollback restores all pre-migration JARs.
+    rb = restore_snapshot(inst, applied.snapshot_id)
+    assert rb.restored is True
+    assert j1.is_file() and j2.is_file()
+    assert not (mods_dir / "sodium-0.7.0.jar").exists()
+
+
+def test_snapshot_retention_prunes_oldest(sandbox_roots: tuple[Path, AllowedRoots]) -> None:
+    root, _roots = sandbox_roots
+    inst = _make_instance(root, "SnapCap")
+    for i in range(5):
+        create_snapshot(inst, reason=f"step-{i}", max_snapshots=3)
+    snaps = list_snapshots(inst)
+    assert len(snaps.snapshots) == 3
