@@ -130,11 +130,81 @@ def _detect_vanilla(instance_dir: Path) -> InstanceInfo | None:
     )
 
 
+def _detect_curseforge(instance_dir: Path) -> InstanceInfo | None:
+    cf_path = instance_dir / "minecraftinstance.json"
+    if not cf_path.is_file():
+        return None
+    try:
+        data = json.loads(cf_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+    name = str(data.get("name") or instance_dir.name)
+    mc_version = str(data.get("gameVersion") or "unknown")
+    loader = "vanilla"
+    loader_version = "unknown"
+    base_loader = data.get("baseModLoader") or {}
+    if isinstance(base_loader, dict):
+        loader_name = str(base_loader.get("name") or "").lower()
+        for candidate in ("neoforge", "fabric", "forge", "quilt"):
+            if candidate in loader_name:
+                loader = candidate
+                break
+        loader_version = str(base_loader.get("forgeVersion") or base_loader.get("versionJson") or "unknown")
+
+    return InstanceInfo(
+        name=name,
+        path=str(instance_dir.resolve()),
+        launcher_type="curseforge",
+        mc_version=mc_version,
+        loader=loader,
+        loader_version=loader_version,
+        mod_count=_count_active_jars(instance_dir),
+    )
+
+
+def _detect_atlauncher(instance_dir: Path) -> InstanceInfo | None:
+    atl_path = instance_dir / "instance.json"
+    if not atl_path.is_file():
+        return None
+    try:
+        data = json.loads(atl_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+    launcher_block = data.get("launcher") or {}
+    name = str(launcher_block.get("name") or data.get("name") or instance_dir.name)
+    mc_version = str(data.get("id") or launcher_block.get("minecraft") or "unknown")
+    loader = "vanilla"
+    loader_version = "unknown"
+    loader_block = launcher_block.get("loaderVersion") or {}
+    if isinstance(loader_block, dict) and loader_block.get("type"):
+        loader = str(loader_block["type"]).lower()
+        loader_version = str(loader_block.get("version") or "unknown")
+
+    return InstanceInfo(
+        name=name,
+        path=str(instance_dir.resolve()),
+        launcher_type="atlauncher",
+        mc_version=mc_version,
+        loader=loader,
+        loader_version=loader_version,
+        mod_count=_count_active_jars(instance_dir),
+    )
+
+
 def detect_instance_metadata(instance_dir: Path) -> InstanceInfo | None:
     """Detect launcher type and Minecraft/loader metadata for a single instance directory."""
     if not instance_dir.is_dir():
         return None
-    for detector in (_detect_prism, _detect_modrinth_profile_json, _detect_modrinth_from_parent_db, _detect_vanilla):
+    for detector in (
+        _detect_prism,
+        _detect_modrinth_profile_json,
+        _detect_modrinth_from_parent_db,
+        _detect_curseforge,
+        _detect_atlauncher,
+        _detect_vanilla,
+    ):
         info = detector(instance_dir)
         if info is not None:
             return info
@@ -268,7 +338,9 @@ def discover_instances(
     return list(deduped.values())
 
 
-def infer_instance_loader_and_version(instance_dir: Path) -> tuple[str | None, str | None, Literal["prism", "modrinth", "vanilla"]]:
+def infer_instance_loader_and_version(
+    instance_dir: Path,
+) -> tuple[str | None, str | None, Literal["prism", "modrinth", "vanilla", "curseforge", "atlauncher"]]:
     """Return (mc_version, loader, launcher_type) for an instance directory if detectable."""
     info = detect_instance_metadata(instance_dir)
     if info is None:

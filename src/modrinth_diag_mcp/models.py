@@ -25,6 +25,27 @@ class SearchResults(BaseModel):
     results: list[SearchResultItem]
 
 
+class ProjectDetailsResult(BaseModel):
+    """Compact project summary card for get_project_details."""
+
+    project_id: str
+    slug: str
+    title: str
+    description: str
+    project_type: str
+    categories: list[str]
+    downloads: int
+    followers: int
+    client_side: str
+    server_side: str
+    license: str | None = None
+    source_url: str | None = None
+    issues_url: str | None = None
+    wiki_url: str | None = None
+    body: str
+    body_truncated: bool = False
+
+
 class VersionDependency(BaseModel):
     """Dependency entry for a project version."""
 
@@ -132,7 +153,7 @@ class InstanceInfo(BaseModel):
 
     name: str
     path: str
-    launcher_type: Literal["prism", "modrinth", "vanilla"]
+    launcher_type: Literal["prism", "modrinth", "vanilla", "curseforge", "atlauncher"]
     mc_version: str
     loader: str
     loader_version: str
@@ -156,6 +177,8 @@ class IdentifiedMod(BaseModel):
     slug: str
     version_id: str
     sha512: str
+    client_side: str = "unknown"
+    server_side: str = "unknown"
 
 
 class LocalJarInfo(BaseModel):
@@ -195,6 +218,15 @@ class InspectModsResult(BaseModel):
     disabled_mods: list[str]
     missing_required_deps: list[MissingDepInfo]
     available_updates: list[AvailableUpdate]
+    client_only_mods: list[str] = Field(default_factory=list)
+
+
+class ConfigFileListResult(BaseModel):
+    """Structured output for list_mod_configs."""
+
+    config_dir: str
+    files: list[str]
+    total_count: int
 
 
 class ModConfigResult(BaseModel):
@@ -287,6 +319,45 @@ class MigrationResult(BaseModel):
     blocked_mods: list[str]
     disabled_mods: list[str]
     unidentified_local_jars: list[str]
+    warnings: list[str]
+
+
+class MrpackModEntry(BaseModel):
+    """Single file entry from a Modrinth .mrpack manifest."""
+
+    path: str
+    filename: str
+    sha1: str | None = None
+    sha512: str | None = None
+    file_size: int
+    download_urls: list[str]
+    env_client: str = "required"
+    env_server: str = "required"
+
+
+class MrpackInspectResult(BaseModel):
+    """Structured output for inspect_mrpack."""
+
+    name: str
+    version_id: str
+    summary: str
+    mc_version: str
+    loader: str
+    loader_version: str
+    mod_count: int
+    client_only_count: int
+    server_only_count: int
+    overrides_count: int
+    mods: list[MrpackModEntry]
+
+
+class MrpackExportResult(BaseModel):
+    """Structured output for export_mrpack."""
+
+    output_path: str
+    modrinth_mod_count: int
+    override_file_count: int
+    total_size_bytes: int
     warnings: list[str]
 
 

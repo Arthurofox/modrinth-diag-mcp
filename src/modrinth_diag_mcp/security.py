@@ -27,6 +27,8 @@ def default_launcher_roots() -> list[Path]:
                 appdata / "PrismLauncher" / "instances",
                 appdata / "ModrinthApp",
                 appdata / "com.modrinth.theseus",
+                home / "curseforge" / "minecraft" / "Instances",
+                appdata / "ATLauncher" / "instances",
                 appdata / ".minecraft",
             ]
         )
@@ -36,6 +38,8 @@ def default_launcher_roots() -> list[Path]:
             [
                 app_support / "PrismLauncher" / "instances",
                 app_support / "ModrinthApp",
+                home / "Documents" / "curseforge" / "minecraft" / "Instances",
+                app_support / "ATLauncher" / "instances",
                 app_support / "minecraft",
             ]
         )
@@ -48,6 +52,8 @@ def default_launcher_roots() -> list[Path]:
                 home / ".var" / "app" / "org.prismlauncher.PrismLauncher" / "data" / "PrismLauncher" / "instances",
                 xdg_data / "ModrinthApp",
                 xdg_config / "ModrinthApp",
+                home / "curseforge" / "minecraft" / "Instances",
+                xdg_data / "ATLauncher" / "instances",
                 home / ".minecraft",
             ]
         )

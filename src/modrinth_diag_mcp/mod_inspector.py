@@ -189,6 +189,8 @@ async def inspect_instance_mods(
         if slug:
             installed_mod_ids.add(slug.lower())
 
+        client_side = str(proj.get("client_side") or "unknown")
+        server_side = str(proj.get("server_side") or "unknown")
         identified_mods.append(
             IdentifiedMod(
                 filename=jar.name,
@@ -199,6 +201,8 @@ async def inspect_instance_mods(
                 slug=slug,
                 version_id=str(vobj["id"]),
                 sha512=digest,
+                client_side=client_side,
+                server_side=server_side,
             )
         )
 
@@ -273,10 +277,15 @@ async def inspect_instance_mods(
                     )
                 )
 
+    client_only_mods = sorted(
+        m.filename for m in identified_mods if m.server_side == "unsupported"
+    )
+
     return InspectModsResult(
         identified_mods=identified_mods,
         unidentified_local_jars=unidentified_local_jars,
         disabled_mods=disabled_mods,
         missing_required_deps=missing_deps,
         available_updates=available_updates,
+        client_only_mods=client_only_mods,
     )

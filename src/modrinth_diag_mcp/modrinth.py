@@ -22,6 +22,7 @@ from modrinth_diag_mcp.models import (
     CompatibleProject,
     IncompatiblePair,
     MissingDependency,
+    ProjectDetailsResult,
     ProjectVersionInfo,
     ProjectVersionsResult,
     SearchResultItem,
@@ -30,7 +31,8 @@ from modrinth_diag_mcp.models import (
 )
 from modrinth_diag_mcp.security import validate_modrinth_cdn_url
 
-DEFAULT_USER_AGENT = "Arthurofox/modrinth-diag-mcp/0.3.0 (https://github.com/Arthurofox/modrinth-diag-mcp)"
+DEFAULT_USER_AGENT = "Arthurofox/modrinth-diag-mcp/1.0.0 (https://github.com/Arthurofox/modrinth-diag-mcp)"
+_MAX_PROJECT_BODY_CHARS = 4000
 MODRINTH_API_BASE = "https://api.modrinth.com/v2"
 _SHA512_RE = re.compile(r"^[0-9a-fA-F]{128}$")
 _BATCH_SIZE = 100
@@ -309,6 +311,35 @@ class ModrinthClient:
         if data.get("slug"):
             self.cache.set(f"project:{data['slug']}", data, _CACHE_TTL_LONG)
         return data
+
+    async def get_project_details(self, id_or_slug: str) -> ProjectDetailsResult:
+        """Fetch a compact structured summary card for a Modrinth project."""
+        if not id_or_slug or not id_or_slug.strip():
+            raise ToolError("project_id_or_slug cannot be empty.")
+        data = await self.get_project(id_or_slug.strip())
+        raw_body = str(data.get("body") or "")
+        truncated = len(raw_body) > _MAX_PROJECT_BODY_CHARS
+        body = raw_body[:_MAX_PROJECT_BODY_CHARS] + ("\n... (truncated)" if truncated else "")
+        lic = data.get("license")
+        license_id = str(lic.get("id") or lic.get("name")) if isinstance(lic, dict) else (str(lic) if lic else None)
+        return ProjectDetailsResult(
+            project_id=str(data["id"]),
+            slug=str(data.get("slug") or data["id"]),
+            title=str(data.get("title") or data.get("slug") or data["id"]),
+            description=str(data.get("description") or ""),
+            project_type=str(data.get("project_type") or "mod"),
+            categories=[str(c) for c in (data.get("categories") or [])],
+            downloads=int(data.get("downloads", 0)),
+            followers=int(data.get("followers", 0)),
+            client_side=str(data.get("client_side") or "unknown"),
+            server_side=str(data.get("server_side") or "unknown"),
+            license=license_id,
+            source_url=data.get("source_url"),
+            issues_url=data.get("issues_url"),
+            wiki_url=data.get("wiki_url"),
+            body=body,
+            body_truncated=truncated,
+        )
 
     async def get_projects(self, ids: list[str]) -> dict[str, dict[str, Any]]:
         """Batch fetch Modrinth projects by IDs."""
