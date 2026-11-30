@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp.security import (
+from modrinth_mcp.security import (
     AllowedRoots,
     resolve_inside_dir,
     resolve_safe_path,

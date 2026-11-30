@@ -9,4 +9,4 @@ COPY src ./src
 RUN uv sync --frozen --no-dev
 
 EXPOSE 8000
-CMD ["uv", "run", "modrinth-diag-mcp", "--mode", "remote", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uv", "run", "modrinth-mcp", "--mode", "remote", "--host", "0.0.0.0", "--port", "8000"]

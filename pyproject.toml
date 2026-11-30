@@ -1,5 +1,5 @@
 [project]
-name = "modrinth-diag-mcp"
+name = "modrinth-mcp"
 version = "1.0.0"
 description = "MCP server for Modrinth search, crash/Spark diagnostics, instance inspection, safe mod mutations, version migration, and crash bisection"
 readme = "README.md"
@@ -23,9 +23,9 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Arthurofox/modrinth-diag-mcp"
-Repository = "https://github.com/Arthurofox/modrinth-diag-mcp"
-Issues = "https://github.com/Arthurofox/modrinth-diag-mcp/issues"
+Homepage = "https://github.com/Arthurofox/modrinth-mcp"
+Repository = "https://github.com/Arthurofox/modrinth-mcp"
+Issues = "https://github.com/Arthurofox/modrinth-mcp/issues"
 
 [project.optional-dependencies]
 dev = [
@@ -36,14 +36,14 @@ dev = [
 ]
 
 [project.scripts]
-modrinth-diag-mcp = "modrinth_diag_mcp.cli:main"
+modrinth-mcp = "modrinth_mcp.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/modrinth_diag_mcp"]
+packages = ["src/modrinth_mcp"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

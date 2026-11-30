@@ -7,8 +7,8 @@ from pathlib import Path
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp.models import CrashAnalysisResult
-from modrinth_diag_mcp.security import resolve_game_dir
+from modrinth_mcp.models import CrashAnalysisResult
+from modrinth_mcp.security import resolve_game_dir
 
 _MAX_LOG_BYTES = 512 * 1024
 

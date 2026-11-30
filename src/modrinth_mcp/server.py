@@ -11,12 +11,12 @@ import httpx
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp import __version__
-from modrinth_diag_mcp.bisector import bisect_crash as run_bisect_crash
-from modrinth_diag_mcp.instances import discover_instances
-from modrinth_diag_mcp.log_parser import load_latest_log_from_instance, parse_crash_log
-from modrinth_diag_mcp.mod_inspector import inspect_instance_mods as run_inspect_instance_mods
-from modrinth_diag_mcp.models import (
+from modrinth_mcp import __version__
+from modrinth_mcp.bisector import bisect_crash as run_bisect_crash
+from modrinth_mcp.instances import discover_instances
+from modrinth_mcp.log_parser import load_latest_log_from_instance, parse_crash_log
+from modrinth_mcp.mod_inspector import inspect_instance_mods as run_inspect_instance_mods
+from modrinth_mcp.models import (
     BisectResult,
     CompatibilityMatrixResult,
     ConfigFileListResult,
@@ -37,39 +37,39 @@ from modrinth_diag_mcp.models import (
     SnapshotListResult,
     SparkAnalysisResult,
 )
-from modrinth_diag_mcp.modrinth import (
+from modrinth_mcp.modrinth import (
     DEFAULT_USER_AGENT,
     ModrinthClient,
     compute_compatibility_matrix,
 )
-from modrinth_diag_mcp.mrpack import (
+from modrinth_mcp.mrpack import (
     export_mrpack as run_export_mrpack,
 )
-from modrinth_diag_mcp.mrpack import (
+from modrinth_mcp.mrpack import (
     inspect_mrpack as run_inspect_mrpack,
 )
-from modrinth_diag_mcp.mutations import (
+from modrinth_mcp.mutations import (
     check_instance_compatibility,
 )
-from modrinth_diag_mcp.mutations import (
+from modrinth_mcp.mutations import (
     edit_mod_config as run_edit_mod_config,
 )
-from modrinth_diag_mcp.mutations import (
+from modrinth_mcp.mutations import (
     list_mod_configs as run_list_mod_configs,
 )
-from modrinth_diag_mcp.mutations import (
+from modrinth_mcp.mutations import (
     migrate_instance_version as run_migrate_instance_version,
 )
-from modrinth_diag_mcp.mutations import (
+from modrinth_mcp.mutations import (
     modify_instance_mods as run_modify_instance_mods,
 )
-from modrinth_diag_mcp.mutations import (
+from modrinth_mcp.mutations import (
     read_mod_config as run_read_mod_config,
 )
-from modrinth_diag_mcp.security import AllowedRoots, resolve_safe_path
-from modrinth_diag_mcp.snapshots import list_snapshots as run_list_snapshots
-from modrinth_diag_mcp.snapshots import restore_snapshot
-from modrinth_diag_mcp.spark_parser import analyze_spark_source
+from modrinth_mcp.security import AllowedRoots, resolve_safe_path
+from modrinth_mcp.snapshots import list_snapshots as run_list_snapshots
+from modrinth_mcp.snapshots import restore_snapshot
+from modrinth_mcp.spark_parser import analyze_spark_source
 
 
 def create_server(
@@ -115,7 +115,7 @@ def create_server(
         )
 
     mcp = MCPServer(
-        "modrinth-diag-mcp",
+        "modrinth-mcp",
         version=__version__,
         instructions=instructions,
         lifespan=lifespan,

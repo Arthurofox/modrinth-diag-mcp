@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp.modrinth import ModrinthClient
-from modrinth_diag_mcp.mrpack import export_mrpack, inspect_mrpack
-from modrinth_diag_mcp.security import AllowedRoots
+from modrinth_mcp.modrinth import ModrinthClient
+from modrinth_mcp.mrpack import export_mrpack, inspect_mrpack
+from modrinth_mcp.security import AllowedRoots
 from tests.conftest import MockModrinthState, make_fabric_jar
 
 

@@ -8,10 +8,10 @@ from typing import Any, Literal
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp.mod_inspector import read_jar_metadata
-from modrinth_diag_mcp.models import BisectResult
-from modrinth_diag_mcp.security import AllowedRoots, resolve_game_dir, resolve_safe_path
-from modrinth_diag_mcp.snapshots import create_snapshot, restore_snapshot
+from modrinth_mcp.mod_inspector import read_jar_metadata
+from modrinth_mcp.models import BisectResult
+from modrinth_mcp.security import AllowedRoots, resolve_game_dir, resolve_safe_path
+from modrinth_mcp.snapshots import create_snapshot, restore_snapshot
 
 _BISECT_STATE_FILE = ".modrinth-mcp-bisect.json"
 

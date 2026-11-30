@@ -9,8 +9,8 @@ import httpx
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp.security import AllowedRoots
-from modrinth_diag_mcp.spark_parser import analyze_spark_source, parse_spark_json
+from modrinth_mcp.security import AllowedRoots
+from modrinth_mcp.spark_parser import analyze_spark_source, parse_spark_json
 
 SPARK_FIXTURE = Path(__file__).parent / "fixtures" / "spark" / "sample_profile.json"
 

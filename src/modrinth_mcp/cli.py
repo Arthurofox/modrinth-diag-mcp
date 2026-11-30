@@ -1,4 +1,4 @@
-"""CLI entrypoint for modrinth-diag-mcp supporting local (stdio) and remote (streamable-http)."""
+"""CLI entrypoint for modrinth-mcp supporting local (stdio) and remote (streamable-http)."""
 
 from __future__ import annotations
 
@@ -6,15 +6,15 @@ import argparse
 import os
 from collections.abc import Sequence
 
-from modrinth_diag_mcp.modrinth import DEFAULT_USER_AGENT
-from modrinth_diag_mcp.security import AllowedRoots
-from modrinth_diag_mcp.server import create_server
+from modrinth_mcp.modrinth import DEFAULT_USER_AGENT
+from modrinth_mcp.security import AllowedRoots
+from modrinth_mcp.server import create_server
 
 
 def build_parser() -> argparse.ArgumentParser:
     """Build the CLI argument parser."""
     parser = argparse.ArgumentParser(
-        prog="modrinth-diag-mcp",
+        prog="modrinth-mcp",
         description="Modrinth diagnostic and Minecraft instance management MCP server.",
     )
     parser.add_argument(

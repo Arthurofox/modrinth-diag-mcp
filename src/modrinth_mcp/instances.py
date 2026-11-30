@@ -7,8 +7,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Literal
 
-from modrinth_diag_mcp.models import InstanceInfo
-from modrinth_diag_mcp.security import AllowedRoots, resolve_game_dir, resolve_safe_path
+from modrinth_mcp.models import InstanceInfo
+from modrinth_mcp.security import AllowedRoots, resolve_game_dir, resolve_safe_path
 
 _PRISM_LOADERS: dict[str, str] = {
     "net.fabricmc.fabric-loader": "fabric",

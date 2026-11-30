@@ -1,4 +1,4 @@
-"""Pydantic v2 structured output and input models for modrinth-diag-mcp."""
+"""Pydantic v2 structured output and input models for modrinth-mcp."""
 
 from __future__ import annotations
 

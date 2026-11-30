@@ -8,9 +8,9 @@ from pathlib import Path
 import httpx
 from mcp.client import Client
 
-from modrinth_diag_mcp.modrinth import ModrinthClient
-from modrinth_diag_mcp.security import AllowedRoots
-from modrinth_diag_mcp.server import create_server
+from modrinth_mcp.modrinth import ModrinthClient
+from modrinth_mcp.security import AllowedRoots
+from modrinth_mcp.server import create_server
 from tests.conftest import MockModrinthState, make_fabric_jar
 
 

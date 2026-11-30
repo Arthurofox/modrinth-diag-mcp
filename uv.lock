@@ -428,7 +428,7 @@ wheels = [
 ]
 
 [[package]]
-name = "modrinth-diag-mcp"
+name = "modrinth-mcp"
 version = "1.0.0"
 source = { editable = "." }
 dependencies = [

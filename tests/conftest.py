@@ -11,8 +11,8 @@ from typing import Any
 import httpx
 import pytest
 
-from modrinth_diag_mcp.modrinth import ModrinthClient
-from modrinth_diag_mcp.security import AllowedRoots
+from modrinth_mcp.modrinth import ModrinthClient
+from modrinth_mcp.security import AllowedRoots
 
 
 def make_fabric_jar(
@@ -276,7 +276,7 @@ def mock_modrinth_state() -> MockModrinthState:
 @pytest.fixture
 async def mock_modrinth_client(mock_modrinth_state: MockModrinthState) -> ModrinthClient:
     client = ModrinthClient(
-        user_agent="test-suite/modrinth-diag-mcp/0.1.0 (test@example.com)",
+        user_agent="test-suite/modrinth-mcp/0.1.0 (test@example.com)",
         cache_path=":memory:",
         transport=mock_modrinth_state.transport(),
     )

@@ -14,9 +14,9 @@ from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp.instances import detect_instance_metadata, infer_instance_loader_and_version
-from modrinth_diag_mcp.mod_inspector import read_jar_metadata, sha512_file
-from modrinth_diag_mcp.models import (
+from modrinth_mcp.instances import detect_instance_metadata, infer_instance_loader_and_version
+from modrinth_mcp.mod_inspector import read_jar_metadata, sha512_file
+from modrinth_mcp.models import (
     AppliedAction,
     CompatibilityMatrixResult,
     ConfigFileListResult,
@@ -27,14 +27,14 @@ from modrinth_diag_mcp.models import (
     ModConfigResult,
     ModifyModsResult,
 )
-from modrinth_diag_mcp.modrinth import ModrinthClient, compute_compatibility_matrix
-from modrinth_diag_mcp.security import (
+from modrinth_mcp.modrinth import ModrinthClient, compute_compatibility_matrix
+from modrinth_mcp.security import (
     AllowedRoots,
     resolve_game_dir,
     resolve_inside_dir,
     resolve_safe_path,
 )
-from modrinth_diag_mcp.snapshots import create_snapshot, restore_snapshot
+from modrinth_mcp.snapshots import create_snapshot, restore_snapshot
 
 _MAX_CONFIG_BYTES = 15 * 1024
 _ALLOWED_CONFIG_EXTS: dict[str, str] = {

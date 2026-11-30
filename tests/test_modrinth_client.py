@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp.modrinth import ModrinthClient, compute_compatibility_matrix
+from modrinth_mcp.modrinth import ModrinthClient, compute_compatibility_matrix
 from tests.conftest import MockModrinthState
 
 
@@ -31,7 +31,7 @@ async def test_user_agent_cache_and_429_retry(
     assert len(res1.results) == 1
     assert res1.results[0].latest_compatible_version == "0.6.0"
     assert mock_modrinth_state.requests[0].headers["user-agent"] == (
-        "test-suite/modrinth-diag-mcp/0.1.0 (test@example.com)"
+        "test-suite/modrinth-mcp/0.1.0 (test@example.com)"
     )
 
     # Second identical call hits SQLite TTL cache (no new HTTP requests).

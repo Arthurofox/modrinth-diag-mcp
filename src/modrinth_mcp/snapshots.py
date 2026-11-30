@@ -11,8 +11,8 @@ from pathlib import Path
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp.models import RollbackResult, SnapshotInfo, SnapshotListResult
-from modrinth_diag_mcp.security import resolve_game_dir, validate_safe_id
+from modrinth_mcp.models import RollbackResult, SnapshotInfo, SnapshotListResult
+from modrinth_mcp.security import resolve_game_dir, validate_safe_id
 
 _SNAPSHOT_ROOT_NAME = ".modrinth-mcp-snapshots"
 _TRACKED_DIRS = ("mods", "config")

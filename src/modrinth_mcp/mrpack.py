@@ -12,10 +12,10 @@ from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp.instances import detect_instance_metadata
-from modrinth_diag_mcp.models import MrpackExportResult, MrpackInspectResult, MrpackModEntry
-from modrinth_diag_mcp.modrinth import ModrinthClient
-from modrinth_diag_mcp.security import AllowedRoots, resolve_game_dir, resolve_safe_path
+from modrinth_mcp.instances import detect_instance_metadata
+from modrinth_mcp.models import MrpackExportResult, MrpackInspectResult, MrpackModEntry
+from modrinth_mcp.modrinth import ModrinthClient
+from modrinth_mcp.security import AllowedRoots, resolve_game_dir, resolve_safe_path
 
 _MAX_INDEX_BYTES = 10 * 1024 * 1024
 _LOADER_DEP_KEYS: dict[str, str] = {
@@ -200,7 +200,7 @@ async def export_mrpack(
         "game": "minecraft",
         "versionId": pack_version,
         "name": pack_name or (meta.name if meta else instance_dir.name),
-        "summary": "Exported by modrinth-diag-mcp",
+        "summary": "Exported by modrinth-mcp",
         "files": index_files,
         "dependencies": deps,
     }

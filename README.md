@@ -1,4 +1,4 @@
-# modrinth-diag-mcp
+# modrinth-mcp
 
 An MCP (Model Context Protocol) server built with the official MCP Python SDK v2 (`MCPServer`) for Modrinth mod/modpack discovery, deterministic Minecraft crash & Spark profiler analysis, local instance inspection, config editing, one-shot version migration, `.mrpack` inspect/export, snapshot rollback, and $O(\log n)$ crash bisection.
 
@@ -24,19 +24,19 @@ An MCP (Model Context Protocol) server built with the official MCP Python SDK v2
 
 ```bash
 # Run locally via uvx (stdio, all 18 tools + 4 prompts)
-uvx modrinth-diag-mcp --mode local
+uvx modrinth-mcp --mode local
 
 # Or restrict local filesystem access explicitly
-uvx modrinth-diag-mcp --mode local --allowed-roots "C:\Users\you\AppData\Roaming\ModrinthApp"
+uvx modrinth-mcp --mode local --allowed-roots "C:\Users\you\AppData\Roaming\ModrinthApp"
 
 # Run stateless remote HTTP server on http://127.0.0.1:8000/mcp (6 tools only)
-uvx modrinth-diag-mcp --mode remote --host 0.0.0.0 --port 8000
+uvx modrinth-mcp --mode remote --host 0.0.0.0 --port 8000
 ```
 
 ### Optional Docker Deployment (Remote Mode)
 ```bash
-docker build -t modrinth-diag-mcp .
-docker run -p 8000:8000 modrinth-diag-mcp
+docker build -t modrinth-mcp .
+docker run -p 8000:8000 modrinth-mcp
 ```
 
 ### CLI Options
@@ -44,7 +44,7 @@ docker run -p 8000:8000 modrinth-diag-mcp
 - `--allowed-roots [PATH ...]` (overrides `MODRINTH_MCP_ALLOWED_ROOTS`)
 - `--host` (default: `127.0.0.1`, remote mode only)
 - `--port` (default: `8000`, remote mode only)
-- `--user-agent` (default: `MODRINTH_MCP_USER_AGENT` or `Arthurofox/modrinth-diag-mcp/1.0.0`)
+- `--user-agent` (default: `MODRINTH_MCP_USER_AGENT` or `Arthurofox/modrinth-mcp/1.0.0`)
 - `--cache-db` (default: OS cache directory SQLite file)
 
 ---
@@ -55,9 +55,9 @@ docker run -p 8000:8000 modrinth-diag-mcp
 ```json
 {
   "mcpServers": {
-    "modrinth-diag": {
+    "modrinth": {
       "command": "uvx",
-      "args": ["modrinth-diag-mcp", "--mode", "local"]
+      "args": ["modrinth-mcp", "--mode", "local"]
     }
   }
 }
@@ -65,14 +65,14 @@ docker run -p 8000:8000 modrinth-diag-mcp
 
 ### Claude Code (1-command CLI or `.mcp.json`)
 ```bash
-claude mcp add modrinth-diag -- uvx modrinth-diag-mcp --mode local
+claude mcp add modrinth -- uvx modrinth-mcp --mode local
 ```
 ```json
 {
   "mcpServers": {
-    "modrinth-diag": {
+    "modrinth": {
       "command": "uvx",
-      "args": ["modrinth-diag-mcp", "--mode", "local"]
+      "args": ["modrinth-mcp", "--mode", "local"]
     }
   }
 }
@@ -82,9 +82,9 @@ claude mcp add modrinth-diag -- uvx modrinth-diag-mcp --mode local
 ```json
 {
   "mcpServers": {
-    "modrinth-diag": {
+    "modrinth": {
       "command": "uvx",
-      "args": ["modrinth-diag-mcp", "--mode", "local"]
+      "args": ["modrinth-mcp", "--mode", "local"]
     }
   }
 }
@@ -94,9 +94,9 @@ claude mcp add modrinth-diag -- uvx modrinth-diag-mcp --mode local
 ```json
 {
   "mcpServers": {
-    "modrinth-diag": {
+    "modrinth": {
       "command": "uvx",
-      "args": ["modrinth-diag-mcp", "--mode", "local"]
+      "args": ["modrinth-mcp", "--mode", "local"]
     }
   }
 }
@@ -151,4 +151,4 @@ uv run pytest -v           # offline unit + in-memory MCP tests
 uv run pytest -m live -v   # live Modrinth API, Spark, HTTP, and stdio tests
 ```
 
-<!-- mcp-name: io.github.Arthurofox/modrinth-diag-mcp -->
+<!-- mcp-name: io.github.Arthurofox/modrinth-mcp -->

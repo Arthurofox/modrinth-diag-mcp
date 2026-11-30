@@ -8,17 +8,17 @@ from pathlib import Path
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp.bisector import bisect_crash
-from modrinth_diag_mcp.models import ModAction
-from modrinth_diag_mcp.modrinth import ModrinthClient
-from modrinth_diag_mcp.mutations import (
+from modrinth_mcp.bisector import bisect_crash
+from modrinth_mcp.models import ModAction
+from modrinth_mcp.modrinth import ModrinthClient
+from modrinth_mcp.mutations import (
     check_instance_compatibility,
     edit_mod_config,
     migrate_instance_version,
     modify_instance_mods,
 )
-from modrinth_diag_mcp.security import AllowedRoots
-from modrinth_diag_mcp.snapshots import create_snapshot, list_snapshots, restore_snapshot
+from modrinth_mcp.security import AllowedRoots
+from modrinth_mcp.snapshots import create_snapshot, list_snapshots, restore_snapshot
 from tests.conftest import MockModrinthState, make_fabric_jar
 
 

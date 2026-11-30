@@ -9,11 +9,11 @@ from pathlib import Path
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp.instances import discover_instances
-from modrinth_diag_mcp.mod_inspector import inspect_instance_mods, read_jar_metadata
-from modrinth_diag_mcp.modrinth import ModrinthClient
-from modrinth_diag_mcp.mutations import list_mod_configs, read_mod_config
-from modrinth_diag_mcp.security import AllowedRoots
+from modrinth_mcp.instances import discover_instances
+from modrinth_mcp.mod_inspector import inspect_instance_mods, read_jar_metadata
+from modrinth_mcp.modrinth import ModrinthClient
+from modrinth_mcp.mutations import list_mod_configs, read_mod_config
+from modrinth_mcp.security import AllowedRoots
 from tests.conftest import MockModrinthState, make_fabric_jar, make_neoforge_jar
 
 

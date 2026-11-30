@@ -12,16 +12,16 @@ from pathlib import Path
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp.instances import infer_instance_loader_and_version
-from modrinth_diag_mcp.models import (
+from modrinth_mcp.instances import infer_instance_loader_and_version
+from modrinth_mcp.models import (
     AvailableUpdate,
     IdentifiedMod,
     InspectModsResult,
     LocalJarInfo,
     MissingDepInfo,
 )
-from modrinth_diag_mcp.modrinth import ModrinthClient
-from modrinth_diag_mcp.security import AllowedRoots, resolve_game_dir, resolve_safe_path
+from modrinth_mcp.modrinth import ModrinthClient
+from modrinth_mcp.security import AllowedRoots, resolve_game_dir, resolve_safe_path
 
 _TRAILING_COMMA_RE = re.compile(r",\s*([}\]])")
 _BUILTIN_DEP_IDS = {

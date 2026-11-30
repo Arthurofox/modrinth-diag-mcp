@@ -18,14 +18,14 @@ import pytest
 from mcp.client import Client
 from mcp.client.stdio import StdioServerParameters
 
-from modrinth_diag_mcp.mod_inspector import inspect_instance_mods
-from modrinth_diag_mcp.models import ModAction
-from modrinth_diag_mcp.modrinth import ModrinthClient, compute_compatibility_matrix
-from modrinth_diag_mcp.mrpack import export_mrpack, inspect_mrpack
-from modrinth_diag_mcp.mutations import modify_instance_mods
-from modrinth_diag_mcp.security import AllowedRoots
-from modrinth_diag_mcp.snapshots import restore_snapshot
-from modrinth_diag_mcp.spark_parser import analyze_spark_source
+from modrinth_mcp.mod_inspector import inspect_instance_mods
+from modrinth_mcp.models import ModAction
+from modrinth_mcp.modrinth import ModrinthClient, compute_compatibility_matrix
+from modrinth_mcp.mrpack import export_mrpack, inspect_mrpack
+from modrinth_mcp.mutations import modify_instance_mods
+from modrinth_mcp.security import AllowedRoots
+from modrinth_mcp.snapshots import restore_snapshot
+from modrinth_mcp.spark_parser import analyze_spark_source
 
 pytestmark = pytest.mark.live
 
@@ -132,7 +132,7 @@ async def test_live_remote_streamable_http_server() -> None:
     proc = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
-        "modrinth_diag_mcp.cli",
+        "modrinth_mcp.cli",
         "--mode",
         "remote",
         "--host",
@@ -202,7 +202,7 @@ async def test_live_local_stdio_subprocess(tmp_path: Path) -> None:
         command=sys.executable,
         args=[
             "-m",
-            "modrinth_diag_mcp.cli",
+            "modrinth_mcp.cli",
             "--mode",
             "local",
             "--allowed-roots",
@@ -231,7 +231,7 @@ async def test_live_local_stdio_subprocess(tmp_path: Path) -> None:
 
 async def test_live_spark_profile_url() -> None:
     async with httpx.AsyncClient(
-        headers={"User-Agent": "modrinth-diag-mcp/0.1.0", "Accept": "application/json"},
+        headers={"User-Agent": "modrinth-mcp/0.1.0", "Accept": "application/json"},
         timeout=20.0,
     ) as http_client:
         res = await analyze_spark_source(

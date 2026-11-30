@@ -17,7 +17,7 @@ import anyio
 import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp.models import (
+from modrinth_mcp.models import (
     CompatibilityMatrixResult,
     CompatibleProject,
     IncompatiblePair,
@@ -29,9 +29,9 @@ from modrinth_diag_mcp.models import (
     SearchResults,
     VersionDependency,
 )
-from modrinth_diag_mcp.security import validate_modrinth_cdn_url
+from modrinth_mcp.security import validate_modrinth_cdn_url
 
-DEFAULT_USER_AGENT = "Arthurofox/modrinth-diag-mcp/1.0.0 (https://github.com/Arthurofox/modrinth-diag-mcp)"
+DEFAULT_USER_AGENT = "Arthurofox/modrinth-mcp/1.0.0 (https://github.com/Arthurofox/modrinth-mcp)"
 _MAX_PROJECT_BODY_CHARS = 4000
 MODRINTH_API_BASE = "https://api.modrinth.com/v2"
 _SHA512_RE = re.compile(r"^[0-9a-fA-F]{128}$")
@@ -48,7 +48,7 @@ def default_cache_path() -> Path:
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
     else:
         base = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
-    return base / "modrinth-diag-mcp" / "cache.sqlite3"
+    return base / "modrinth-mcp" / "cache.sqlite3"
 
 
 class SQLiteTTLCache:

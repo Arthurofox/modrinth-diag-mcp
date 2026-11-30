@@ -8,8 +8,8 @@ from typing import Any, Literal
 import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp.models import ModTickSummary, SparkAnalysisResult, TickConsumer
-from modrinth_diag_mcp.security import AllowedRoots, resolve_safe_path, validate_spark_url
+from modrinth_mcp.models import ModTickSummary, SparkAnalysisResult, TickConsumer
+from modrinth_mcp.security import AllowedRoots, resolve_safe_path, validate_spark_url
 
 _MAX_SPARK_BYTES = 25 * 1024 * 1024
 _NON_MOD_SOURCES = {

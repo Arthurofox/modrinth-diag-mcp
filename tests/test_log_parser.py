@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp.log_parser import load_latest_log_from_instance, parse_crash_log
+from modrinth_mcp.log_parser import load_latest_log_from_instance, parse_crash_log
 
 FIXTURES = Path(__file__).parent / "fixtures" / "crash_logs"
 
