@@ -21,7 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--mode",
         choices=("local", "remote"),
         default="local",
-        help="Runtime profile: 'local' (stdio, all 11 tools) or 'remote' (streamable-http, 5 stateless tools).",
+        help="Runtime profile: 'local' (stdio, all 18 tools) or 'remote' (streamable-http, 6 stateless tools).",
     )
     parser.add_argument(
         "--allowed-roots",

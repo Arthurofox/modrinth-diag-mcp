@@ -150,3 +150,5 @@ uv run ruff check src tests
 uv run pytest -v           # offline unit + in-memory MCP tests
 uv run pytest -m live -v   # live Modrinth API, Spark, HTTP, and stdio tests
 ```
+
+<!-- mcp-name: io.github.Arthurofox/modrinth-diag-mcp -->
