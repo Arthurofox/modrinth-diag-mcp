@@ -158,6 +158,42 @@ def test_discover_curseforge_and_atlauncher_instances(tmp_path: Path) -> None:
     assert by_type["atlauncher"].loader == "fabric"
     assert by_type["atlauncher"].mc_version == "1.21.4"
 
+    # Also verify CurseForge Fabric (no forgeVersion, huge versionJson blob) and flat ATLauncher schema.
+    cf_fab = cf_root / "FabCF"
+    (cf_fab / "mods").mkdir(parents=True)
+    (cf_fab / "minecraftinstance.json").write_text(
+        json.dumps(
+            {
+                "name": "FabCF",
+                "gameVersion": "1.21.4",
+                "baseModLoader": {
+                    "name": "fabric-0.16.10-1.21.4",
+                    "forgeVersion": None,
+                    "versionJson": '{"big":"json-blob-not-a-version"}',
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    atl_flat = atl_root / "FlatAT"
+    (atl_flat / "mods").mkdir(parents=True)
+    (atl_flat / "instance.json").write_text(
+        json.dumps(
+            {
+                "name": "Flat AT Pack",
+                "minecraft": "1.20.1",
+                "loader": "forge",
+                "loaderVersion": "47.2.0",
+            }
+        ),
+        encoding="utf-8",
+    )
+    found2 = {i.name: i for i in discover_instances(None, AllowedRoots([cf_root, atl_root]))}
+    assert found2["FabCF"].loader == "fabric"
+    assert found2["FabCF"].loader_version == "0.16.10-1.21.4"
+    assert found2["Flat AT Pack"].loader == "forge"
+    assert found2["Flat AT Pack"].loader_version == "47.2.0"
+
 
 def test_read_jar_metadata_handles_fabric_neoforge_and_corrupt(tmp_path: Path) -> None:
     fab = tmp_path / "fab.jar"

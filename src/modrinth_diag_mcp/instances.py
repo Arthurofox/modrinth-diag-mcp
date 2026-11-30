@@ -150,7 +150,10 @@ def _detect_curseforge(instance_dir: Path) -> InstanceInfo | None:
             if candidate in loader_name:
                 loader = candidate
                 break
-        loader_version = str(base_loader.get("forgeVersion") or base_loader.get("versionJson") or "unknown")
+        if base_loader.get("forgeVersion"):
+            loader_version = str(base_loader["forgeVersion"])
+        elif loader != "vanilla" and loader_name.startswith(f"{loader}-"):
+            loader_version = loader_name.removeprefix(f"{loader}-")
 
     return InstanceInfo(
         name=name,
@@ -174,13 +177,22 @@ def _detect_atlauncher(instance_dir: Path) -> InstanceInfo | None:
 
     launcher_block = data.get("launcher") or {}
     name = str(launcher_block.get("name") or data.get("name") or instance_dir.name)
-    mc_version = str(data.get("id") or launcher_block.get("minecraft") or "unknown")
+    mc_version = str(
+        data.get("id")
+        or data.get("minecraft")
+        or data.get("gameVersion")
+        or launcher_block.get("minecraft")
+        or "unknown"
+    )
     loader = "vanilla"
     loader_version = "unknown"
-    loader_block = launcher_block.get("loaderVersion") or {}
+    loader_block = launcher_block.get("loaderVersion")
     if isinstance(loader_block, dict) and loader_block.get("type"):
         loader = str(loader_block["type"]).lower()
         loader_version = str(loader_block.get("version") or "unknown")
+    elif data.get("loader"):
+        loader = str(data["loader"]).lower()
+        loader_version = str(data.get("loaderVersion") or loader_block or "unknown")
 
     return InstanceInfo(
         name=name,
