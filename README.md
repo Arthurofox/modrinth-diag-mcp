@@ -1,19 +1,19 @@
 # modrinth-diag-mcp
 
-An MCP (Model Context Protocol) server built with the official MCP Python SDK v2 (`MCPServer`) for Modrinth mod/modpack discovery, deterministic Minecraft crash & Spark profiler analysis, local instance inspection, snapshot-backed mod mutations, and $O(\log n)$ crash bisection.
+An MCP (Model Context Protocol) server built with the official MCP Python SDK v2 (`MCPServer`) for Modrinth mod/modpack discovery, deterministic Minecraft crash & Spark profiler analysis, local instance inspection, config editing, one-shot version migration, `.mrpack` inspect/export, snapshot rollback, and $O(\log n)$ crash bisection.
 
 ## Runtime Modes
 
-| Mode | Flag | Transport | Exposed Tools | Filesystem Access |
+| Mode | Flag | Transport | Exposed Surface | Filesystem Access |
 | --- | --- | --- | --- | --- |
-| **Local** (default) | `--mode local` | `stdio` | All 14 tools | Strictly confined to `--allowed-roots` / `MODRINTH_MCP_ALLOWED_ROOTS` (or OS launcher defaults) |
-| **Remote** | `--mode remote` | Streamable HTTP (`/mcp`, stateless) | 5 stateless tools only | None |
+| **Local** (default) | `--mode local` | `stdio` | All 18 tools + 4 built-in prompts | Strictly confined to `--allowed-roots` / `MODRINTH_MCP_ALLOWED_ROOTS` (or OS launcher defaults) |
+| **Remote** | `--mode remote` | Streamable HTTP (`/mcp`, stateless) | 6 stateless tools + 4 built-in prompts | None |
 
-> **Zero extra mods required:** Users do **not** need Spark (or any other mod) installed to use this MCP. `analyze_spark_profile` is completely optional and only used when you already have a Spark link or JSON export.
+> **Zero barrier to entry:** No API keys, no Modrinth OAuth login, and **no required in-game mods** (Spark is 100% optional and only used if you already have a Spark link or JSON export).
 
 ### Safety Guarantees
-- **Path-traversal confinement:** Every local read/write resolves paths and rejects `..`, null bytes, and symlinks escaping allowed instance roots.
-- **Dry-run by default:** `modify_instance_mods` defaults to `dry_run=True` and automatically creates a snapshot of `mods/` and `config/` before applying mutations.
+- **Path-traversal confinement:** Every local read/write resolves paths and rejects `..`, null bytes, and symlinks/junctions escaping allowed instance roots.
+- **Dry-run by default:** `modify_instance_mods`, `edit_mod_config`, and `migrate_instance_version` default to `dry_run=True` and automatically snapshot `mods/` and `config/` (retaining the latest 10 snapshots) before applying changes.
 - **SHA-512 verification:** Mod downloads are restricted to `https://cdn.modrinth.com` and verified against Modrinth's SHA-512 hash before placement.
 - **Modrinth rate-limit & cache etiquette:** Uses a unique `User-Agent`, batch endpoints (`POST /v2/version_files`, `POST /v2/version_files/update`), a sliding-window rate guard (< 300 req/min), and a local SQLite TTL cache.
 - **SSRF protection (Spark):** Remote URLs in `analyze_spark_profile` only allow `https://spark.lucko.me/<id>`.
@@ -23,14 +23,20 @@ An MCP (Model Context Protocol) server built with the official MCP Python SDK v2
 ## Quick Start
 
 ```bash
-# Run locally via uvx (stdio, all 11 tools)
+# Run locally via uvx (stdio, all 18 tools + 4 prompts)
 uvx modrinth-diag-mcp --mode local
 
 # Or restrict local filesystem access explicitly
-uvx modrinth-diag-mcp --mode local --allowed-roots "C:\Users\you\AppData\Roaming\PrismLauncher\instances"
+uvx modrinth-diag-mcp --mode local --allowed-roots "C:\Users\you\AppData\Roaming\ModrinthApp"
 
-# Run stateless remote HTTP server on http://127.0.0.1:8000/mcp (5 tools only)
+# Run stateless remote HTTP server on http://127.0.0.1:8000/mcp (6 tools only)
 uvx modrinth-diag-mcp --mode remote --host 0.0.0.0 --port 8000
+```
+
+### Optional Docker Deployment (Remote Mode)
+```bash
+docker build -t modrinth-diag-mcp .
+docker run -p 8000:8000 modrinth-diag-mcp
 ```
 
 ### CLI Options
@@ -38,7 +44,7 @@ uvx modrinth-diag-mcp --mode remote --host 0.0.0.0 --port 8000
 - `--allowed-roots [PATH ...]` (overrides `MODRINTH_MCP_ALLOWED_ROOTS`)
 - `--host` (default: `127.0.0.1`, remote mode only)
 - `--port` (default: `8000`, remote mode only)
-- `--user-agent` (default: `MODRINTH_MCP_USER_AGENT` or `modrinth-diag-mcp/0.1.0`)
+- `--user-agent` (default: `MODRINTH_MCP_USER_AGENT` or `Arthurofox/modrinth-diag-mcp/1.0.0`)
 - `--cache-db` (default: OS cache directory SQLite file)
 
 ---
@@ -57,7 +63,7 @@ uvx modrinth-diag-mcp --mode remote --host 0.0.0.0 --port 8000
 }
 ```
 
-### Claude Code (`.mcp.json` or `claude mcp add`)
+### Claude Code (`.mcp.json`)
 ```json
 {
   "mcpServers": {
@@ -95,29 +101,41 @@ uvx modrinth-diag-mcp --mode remote --host 0.0.0.0 --port 8000
 
 ---
 
+## Built-in MCP Prompts
+- `fix_crash` — Guided crash diagnosis → inspection → minimal dry-run fix (or `bisect_crash`).
+- `upgrade_modpack` — Guided `migrate_instance_version` dry-run → compatibility report → snapshot-backed migration.
+- `diagnose_lag` — Guided Spark TPS/MSPT + mod-level bottleneck analysis → config/alternative fixes.
+- `prepare_server_pack` — Guided client-only mod audit (`client_only_mods`) → optional `.mrpack` export.
+
+---
+
 ## Exposed MCP Tools
 
 ### A. Modrinth API Tools (Local + Remote)
 1. `search_modrinth` — Search mods, modpacks, or shaders filtered by `mc_version`, `loader`, and `project_type`.
-2. `get_project_versions` — List compatible versions and their dependency trees (`required`, `optional`, `incompatible`).
-3. `check_compatibility_matrix` — Check version availability, missing required dependencies, and explicit incompatibilities across slugs, project IDs, SHA-512 hashes, or (in local mode) an entire `instance_path`.
+2. `get_project_details` — Compact project summary card (`description`, `categories`, `license`, `wiki_url`, `source_url`, `issues_url`, sides, truncated `body`).
+3. `get_project_versions` — List compatible versions and their dependency trees (`required`, `optional`, `incompatible`).
+4. `check_compatibility_matrix` — Check version availability, missing required deps, and explicit incompatibilities across slugs, project IDs, SHA-512 hashes, or (in local mode) an entire `instance_path`.
 
 ### B. Diagnostic & Log Analysis Tools (Local + Remote)
-4. `analyze_crash_log` — Deterministic parser classifying `mixin_conflict`, `missing_dep`, `version_mismatch`, `oom`, or `unknown` from `raw_log_text` (or local `instance_path`).
-5. `analyze_spark_profile` — Parse a `https://spark.lucko.me/<id>` URL (or local Spark JSON in local mode) into TPS, 95th-percentile MSPT, and top tick-consuming methods.
+5. `analyze_crash_log` — Deterministic parser classifying `mixin_conflict`, `missing_dep`, `version_mismatch`, `oom`, or `unknown` from `raw_log_text` (or local `instance_path`).
+6. `analyze_spark_profile` — Parse a `https://spark.lucko.me/<id>` URL (or local Spark JSON in local mode) into TPS, 95th-percentile MSPT, leaf hotspots, and mod-attributed inclusive share (`top_mods`).
 
-### C. Local Instance Inspection Tools (Local Only)
-6. `list_instances` — Auto-discover Prism Launcher, Modrinth App (`app.db` / `profile.json`), and vanilla `.minecraft` instances.
-7. `inspect_instance_mods` — Hash `mods/*.jar` (SHA-512), read `fabric.mod.json` / `META-INF/neoforge.mods.toml`, batch-resolve via Modrinth, report missing deps and available updates.
-8. `read_mod_config` — Safely read `.toml`, `.json`, `.properties`, `.cfg`, `.yaml` files inside `config/` with 15 KB line-range pagination.
+### C. Local Instance & Modpack Inspection Tools (Local Only)
+7. `list_instances` — Auto-discover **Prism Launcher**, **Modrinth App** (legacy & modern `app.db`), **CurseForge App**, **ATLauncher**, and **vanilla `.minecraft`** instances.
+8. `inspect_instance_mods` — Hash `mods/*.jar` (SHA-512), read `fabric.mod.json` / `META-INF/neoforge.mods.toml`, batch-resolve via Modrinth, report missing deps, `client_only_mods`, and available updates.
+9. `list_mod_configs` — Discover `.toml`, `.json`, `.properties`, `.cfg`, `.yaml` files inside `config/` with optional substring filtering.
+10. `read_mod_config` — Safely read a config file inside `config/` with 15 KB line-range pagination.
+11. `inspect_mrpack` — Audit a `.mrpack` modpack archive (mods, MC/loader versions, client/server split, overrides count) before installing it.
 
-### D. Safe Mutation & Bisection Tools (Local Only)
-9. `edit_mod_config` — Safely edit `.toml`/`.json`/`.properties` files inside `config/` with `dry_run=True` diff preview, JSON/TOML syntax validation, and automatic snapshot backup.
-10. `modify_instance_mods` — `install` (with transitive `include_required_deps=True` + conflict warnings), `update`, `disable`, `enable`, or `remove` mods with `dry_run=True` default and automatic snapshot backup.
-11. `migrate_instance_version` — Batch-migrate an instance's mods to a target Minecraft version and loader (`dry_run=True` default, optional `disable_incompatible=True`, SHA-512 verified downloads, automatic snapshot backup).
-12. `list_snapshots` — List available backup snapshots (newest first, auto-pruned to latest 10) with timestamps and reasons.
-13. `rollback_snapshot` — Restore `mods/` and `config/` to a prior `snapshot_id`.
-14. `bisect_crash` — Stateful $O(\log n)$ binary-search crash isolator (`start`, `report_crashed`, `report_worked`, `abort`) with `pinned_library_mods` and automatic snapshot restore on completion or abort.
+### D. Safe Mutation, Export & Bisection Tools (Local Only)
+12. `edit_mod_config` — Safely edit files inside `config/` with `dry_run=True` unified diff preview, JSON/TOML syntax validation, and automatic snapshot backup.
+13. `modify_instance_mods` — `install` (with transitive `include_required_deps=True` + conflict warnings), `update`, `disable`, `enable`, or `remove` mods with `dry_run=True` default and automatic snapshot backup.
+14. `migrate_instance_version` — Batch-migrate an instance's mods to a target Minecraft version and loader (`dry_run=True` default, optional `disable_incompatible=True`, SHA-512 verified downloads, automatic snapshot backup).
+15. `export_mrpack` — Export a local instance into a shareable Modrinth `.mrpack` (`modrinth.index.json` + `overrides/config/` + local-only JARs).
+16. `list_snapshots` — List available backup snapshots (newest first, auto-pruned to latest 10) with timestamps and reasons.
+17. `rollback_snapshot` — Restore `mods/` and `config/` to a prior `snapshot_id`.
+18. `bisect_crash` — Stateful $O(\log n)$ binary-search crash isolator (`start`, `report_crashed`, `report_worked`, `abort`) with `pinned_library_mods` and automatic snapshot restore on completion or abort.
 
 ---
 
@@ -125,6 +143,7 @@ uvx modrinth-diag-mcp --mode remote --host 0.0.0.0 --port 8000
 
 ```bash
 uv sync --extra dev
-uv run pytest -v
 uv run ruff check src tests
+uv run pytest -v           # offline unit + in-memory MCP tests
+uv run pytest -m live -v   # live Modrinth API, Spark, HTTP, and stdio tests
 ```

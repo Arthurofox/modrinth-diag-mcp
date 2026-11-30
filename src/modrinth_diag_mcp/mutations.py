@@ -19,6 +19,7 @@ from modrinth_diag_mcp.mod_inspector import read_jar_metadata, sha512_file
 from modrinth_diag_mcp.models import (
     AppliedAction,
     CompatibilityMatrixResult,
+    ConfigFileListResult,
     EditConfigResult,
     MigratedMod,
     MigrationResult,
@@ -46,6 +47,42 @@ _ALLOWED_CONFIG_EXTS: dict[str, str] = {
     ".yaml": "yaml",
     ".yml": "yaml",
 }
+
+
+def list_mod_configs(
+    instance_path: str,
+    allowed_roots: AllowedRoots,
+    *,
+    query: str | None = None,
+    limit: int = 200,
+) -> ConfigFileListResult:
+    """List supported config files inside <game_dir>/config/ with optional substring filter."""
+    instance_dir = resolve_safe_path(instance_path, allowed_roots, must_exist=True)
+    if not instance_dir.is_dir():
+        raise ToolError(f"Instance path is not a directory: '{instance_dir}'.")
+
+    config_dir = resolve_game_dir(instance_dir) / "config"
+    if not config_dir.is_dir():
+        return ConfigFileListResult(config_dir=str(config_dir), files=[], total_count=0)
+
+    base = config_dir.resolve()
+    needle = query.strip().lower() if query else ""
+    matched: list[str] = []
+    for entry in sorted(base.rglob("*")):
+        if not entry.is_file() or entry.is_symlink():
+            continue
+        if entry.suffix.lower() not in _ALLOWED_CONFIG_EXTS:
+            continue
+        rel = entry.relative_to(base).as_posix()
+        if needle and needle not in rel.lower():
+            continue
+        matched.append(rel)
+
+    return ConfigFileListResult(
+        config_dir=str(base),
+        files=matched[: max(1, min(limit, 500))],
+        total_count=len(matched),
+    )
 
 
 def read_mod_config(
