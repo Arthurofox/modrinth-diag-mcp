@@ -57,6 +57,10 @@ _VERSION_MISMATCH_RE = re.compile(
     re.IGNORECASE,
 )
 
+_JAVA_FQCN_RE = re.compile(
+    r"\b((?:com|net|org|me|dev|io|de)\.[a-z0-9_]+\.[a-z0-9_]+(?:\.[a-z0-9_]+)*\.[A-Z][A-Za-z0-9_$]*)"
+)
+
 _IGNORED_MOD_IDS = {
     "minecraft",
     "java",
@@ -126,6 +130,13 @@ def _extract_suspected_mods(cleaned_lines: list[str]) -> list[str]:
                 parts = cls.split(".")
                 if len(parts) >= 4 and parts[0] in ("com", "net", "org", "me", "dev", "io", "de"):
                     _add(parts[2])
+        elif _EXC_LINE_RE.match(line) or _CAUSED_BY_RE.match(line):
+            for fqcn_match in _JAVA_FQCN_RE.finditer(line):
+                cls = fqcn_match.group(1)
+                if not cls.startswith(_IGNORED_CLASS_PREFIXES):
+                    parts = cls.split(".")
+                    if len(parts) >= 4:
+                        _add(parts[2])
     return found[:20]
 
 

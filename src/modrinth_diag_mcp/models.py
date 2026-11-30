@@ -109,12 +109,21 @@ class TickConsumer(BaseModel):
     percent_tick: float
 
 
+class ModTickSummary(BaseModel):
+    """Mod-level inclusive tick share attributed via Spark classSources."""
+
+    mod_id: str
+    percent_tick: float
+    top_method: str
+
+
 class SparkAnalysisResult(BaseModel):
     """Structured output for analyze_spark_profile."""
 
     tps_avg: float
     mspt_p95: float
     top_tick_consumers: list[TickConsumer]
+    top_mods: list[ModTickSummary] = Field(default_factory=list)
 
 
 class InstanceInfo(BaseModel):
@@ -230,6 +239,31 @@ class RollbackResult(BaseModel):
 
     restored: bool
     files_reverted: int
+
+
+class SnapshotInfo(BaseModel):
+    """Metadata summary for a stored instance snapshot."""
+
+    snapshot_id: str
+    created_at: str
+    reason: str
+
+
+class SnapshotListResult(BaseModel):
+    """Structured output for list_snapshots."""
+
+    snapshots: list[SnapshotInfo]
+
+
+class EditConfigResult(BaseModel):
+    """Structured output for edit_mod_config."""
+
+    path: str
+    format: str
+    snapshot_id: str
+    dry_run: bool
+    preview_diff: str
+    bytes_written: int
 
 
 class BisectResult(BaseModel):

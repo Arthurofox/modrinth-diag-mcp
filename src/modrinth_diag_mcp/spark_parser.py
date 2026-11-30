@@ -8,10 +8,22 @@ from typing import Any, Literal
 import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from modrinth_diag_mcp.models import SparkAnalysisResult, TickConsumer
+from modrinth_diag_mcp.models import ModTickSummary, SparkAnalysisResult, TickConsumer
 from modrinth_diag_mcp.security import AllowedRoots, resolve_safe_path, validate_spark_url
 
 _MAX_SPARK_BYTES = 25 * 1024 * 1024
+_NON_MOD_SOURCES = {
+    "minecraft",
+    "java",
+    "jdk",
+    "sun",
+    "opengl",
+    "lwjgl",
+    "unknown",
+    "fabric",
+    "neoforge",
+    "forge",
+}
 
 _KNOWN_PREFIXES: tuple[tuple[str, str], ...] = (
     ("net.minecraft.", "minecraft"),
@@ -82,20 +94,58 @@ def _node_time(node: dict[str, Any]) -> float:
     return 0.0
 
 
-def _collect_self_times(
+def _collect_times(
     thread: dict[str, Any],
-    totals: dict[tuple[str, str], float],
+    self_totals: dict[tuple[str, str], float],
+    mod_inclusive: dict[str, float],
+    mod_top_method: dict[str, tuple[float, str]],
     class_sources: dict[str, str],
 ) -> None:
-    """Walk either Spark's flat childrenRefs pool or nested children tree iteratively."""
+    """Walk Spark's flat childrenRefs pool or nested children tree iteratively."""
     pool = thread.get("children") or []
     root_refs = thread.get("childrenRefs") or []
 
+    def _record_node(
+        node: dict[str, Any],
+        total_t: float,
+        children_t: float,
+        ancestor_mods: frozenset[str],
+    ) -> frozenset[str]:
+        self_t = max(0.0, total_t - children_t)
+        cls = str(node.get("className") or "")
+        method = str(node.get("methodName") or "")
+        if not cls or not method:
+            return ancestor_mods
+
+        mod_id = _infer_mod_id(cls, class_sources)
+        simple_cls = cls.rsplit(".", 1)[-1]
+        method_label = f"{simple_cls}.{method}"
+
+        if self_t > 0:
+            key = (mod_id, method_label)
+            self_totals[key] = self_totals.get(key, 0.0) + self_t
+
+        # Attribute inclusive time once per call path to real mods (avoiding recursive double-count).
+        is_mod = mod_id not in _NON_MOD_SOURCES and (
+            bool(class_sources.get(cls)) or not cls.startswith(("java.", "jdk.", "sun.", "org.lwjgl."))
+        )
+        if is_mod and total_t > 0 and mod_id not in ancestor_mods:
+            mod_inclusive[mod_id] = mod_inclusive.get(mod_id, 0.0) + total_t
+            prev = mod_top_method.get(mod_id)
+            if prev is None or total_t > prev[0]:
+                mod_top_method[mod_id] = (total_t, method_label)
+            return ancestor_mods | {mod_id}
+        return ancestor_mods
+
     if root_refs and isinstance(pool, list):
-        stack: list[int] = [int(r) for r in root_refs if isinstance(r, int) and 0 <= r < len(pool)]
+        stack: list[tuple[int, frozenset[str]]] = [
+            (int(r), frozenset())
+            for r in root_refs
+            if isinstance(r, int) and 0 <= r < len(pool)
+        ]
         visited: set[int] = set()
         while stack:
-            idx = stack.pop()
+            idx, ancestor_mods = stack.pop()
             if idx in visited:
                 continue
             visited.add(idx)
@@ -107,41 +157,25 @@ def _collect_self_times(
             ]
             total_t = _node_time(node)
             children_t = sum(_node_time(pool[r]) for r in child_refs)
-            self_t = max(0.0, total_t - children_t)
-
-            cls = str(node.get("className") or "")
-            method = str(node.get("methodName") or "")
-            if cls and method and self_t > 0:
-                mod_id = _infer_mod_id(cls, class_sources)
-                simple_cls = cls.rsplit(".", 1)[-1]
-                key = (mod_id, f"{simple_cls}.{method}")
-                totals[key] = totals.get(key, 0.0) + self_t
-
-            stack.extend(child_refs)
+            next_ancestors = _record_node(node, total_t, children_t, ancestor_mods)
+            for ref in child_refs:
+                stack.append((ref, next_ancestors))
         return
 
     # Fallback for nested children JSON format.
-    node_stack: list[dict[str, Any]] = [thread]
+    node_stack: list[tuple[dict[str, Any], frozenset[str]]] = [(thread, frozenset())]
     while node_stack:
-        node = node_stack.pop()
-        children = node.get("children") or []
+        node, ancestor_mods = node_stack.pop()
+        children = [c for c in (node.get("children") or []) if isinstance(c, dict)]
         total_t = _node_time(node)
         children_t = sum(_node_time(c) for c in children)
-        self_t = max(0.0, total_t - children_t)
-
-        cls = str(node.get("className") or "")
-        method = str(node.get("methodName") or "")
-        if cls and method and self_t > 0:
-            mod_id = _infer_mod_id(cls, class_sources)
-            simple_cls = cls.rsplit(".", 1)[-1]
-            key = (mod_id, f"{simple_cls}.{method}")
-            totals[key] = totals.get(key, 0.0) + self_t
-
-        node_stack.extend(c for c in children if isinstance(c, dict))
+        next_ancestors = _record_node(node, total_t, children_t, ancestor_mods)
+        for child in children:
+            node_stack.append((child, next_ancestors))
 
 
 def parse_spark_json(data: dict[str, Any]) -> SparkAnalysisResult:
-    """Parse a Spark sampler JSON object into TPS, MSPT p95, and top tick consumers."""
+    """Parse a Spark sampler JSON object into TPS, MSPT p95, top methods, and top mods."""
     if not isinstance(data, dict):
         raise ToolError("Spark profile payload must be a JSON object.")
 
@@ -168,9 +202,12 @@ def parse_spark_json(data: dict[str, Any]) -> SparkAnalysisResult:
         root_time = sum(_node_time(c) for c in (target_thread.get("children") or []))
 
     self_totals: dict[tuple[str, str], float] = {}
-    _collect_self_times(target_thread, self_totals, class_sources)
+    mod_inclusive: dict[str, float] = {}
+    mod_top_method: dict[str, tuple[float, str]] = {}
+    _collect_times(target_thread, self_totals, mod_inclusive, mod_top_method, class_sources)
 
     consumers: list[TickConsumer] = []
+    top_mods: list[ModTickSummary] = []
     if root_time > 0:
         sorted_items = sorted(self_totals.items(), key=lambda kv: kv[1], reverse=True)
         for (mod_id, method), self_t in sorted_items[:15]:
@@ -179,10 +216,24 @@ def parse_spark_json(data: dict[str, Any]) -> SparkAnalysisResult:
                 continue
             consumers.append(TickConsumer(mod_id=mod_id, method=method, percent_tick=pct))
 
+        sorted_mods = sorted(mod_inclusive.items(), key=lambda kv: kv[1], reverse=True)
+        for mod_id, inc_t in sorted_mods[:10]:
+            pct = min(100.0, round((inc_t / root_time) * 100.0, 2))
+            if pct <= 0:
+                continue
+            top_mods.append(
+                ModTickSummary(
+                    mod_id=mod_id,
+                    percent_tick=pct,
+                    top_method=mod_top_method[mod_id][1],
+                )
+            )
+
     return SparkAnalysisResult(
         tps_avg=tps_avg,
         mspt_p95=mspt_p95,
         top_tick_consumers=consumers,
+        top_mods=top_mods,
     )
 
 
