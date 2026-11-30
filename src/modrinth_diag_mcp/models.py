@@ -83,6 +83,7 @@ class CompatibilityMatrixResult(BaseModel):
     missing_updates: list[str]
     missing_dependencies: list[MissingDependency]
     explicit_incompatibilities: list[IncompatiblePair]
+    unidentified_local_jars: list[str] = Field(default_factory=list)
 
 
 class CrashAnalysisResult(BaseModel):
@@ -264,6 +265,29 @@ class EditConfigResult(BaseModel):
     dry_run: bool
     preview_diff: str
     bytes_written: int
+
+
+class MigratedMod(BaseModel):
+    """A mod planned or migrated to a target Minecraft version and loader."""
+
+    slug: str
+    old_filename: str
+    new_filename: str
+    new_version: str
+
+
+class MigrationResult(BaseModel):
+    """Structured output for migrate_instance_version."""
+
+    snapshot_id: str
+    dry_run: bool
+    target_mc_version: str
+    target_loader: str
+    upgraded: list[MigratedMod]
+    blocked_mods: list[str]
+    disabled_mods: list[str]
+    unidentified_local_jars: list[str]
+    warnings: list[str]
 
 
 class BisectResult(BaseModel):

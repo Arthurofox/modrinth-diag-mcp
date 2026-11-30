@@ -16,6 +16,7 @@ from modrinth_diag_mcp.security import resolve_game_dir, validate_safe_id
 
 _SNAPSHOT_ROOT_NAME = ".modrinth-mcp-snapshots"
 _TRACKED_DIRS = ("mods", "config")
+DEFAULT_MAX_SNAPSHOTS = 10
 
 
 def _file_digest(path: Path) -> bytes:
@@ -48,7 +49,24 @@ def _copy_tree_safe(src: Path, dst: Path, allowed_base: Path) -> None:
     shutil.copytree(src, dst, symlinks=False)
 
 
-def create_snapshot(instance_dir: Path, reason: str) -> str:
+def _prune_old_snapshots(snapshots_root: Path, max_snapshots: int) -> None:
+    if max_snapshots < 1 or not snapshots_root.is_dir():
+        return
+    dirs = sorted(
+        (p for p in snapshots_root.iterdir() if p.is_dir()),
+        key=lambda p: p.name,
+        reverse=True,
+    )
+    for stale in dirs[max_snapshots:]:
+        shutil.rmtree(stale, ignore_errors=True)
+
+
+def create_snapshot(
+    instance_dir: Path,
+    reason: str,
+    *,
+    max_snapshots: int = DEFAULT_MAX_SNAPSHOTS,
+) -> str:
     """Create a full backup snapshot of <game_dir>/mods and <game_dir>/config."""
     game_dir = resolve_game_dir(instance_dir)
     snapshots_root = instance_dir / _SNAPSHOT_ROOT_NAME
@@ -74,6 +92,7 @@ def create_snapshot(instance_dir: Path, reason: str) -> str:
             _copy_tree_safe(src, snap_dir / folder, game_dir)
     manifest["tracked"] = tracked_meta
     (snap_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    _prune_old_snapshots(snapshots_root, max_snapshots)
     return snapshot_id
 
 

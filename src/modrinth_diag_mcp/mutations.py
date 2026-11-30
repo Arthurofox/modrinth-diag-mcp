@@ -7,6 +7,7 @@ import json
 import os
 import tempfile
 import tomllib
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,12 +18,15 @@ from modrinth_diag_mcp.instances import infer_instance_loader_and_version
 from modrinth_diag_mcp.mod_inspector import read_jar_metadata, sha512_file
 from modrinth_diag_mcp.models import (
     AppliedAction,
+    CompatibilityMatrixResult,
     EditConfigResult,
+    MigratedMod,
+    MigrationResult,
     ModAction,
     ModConfigResult,
     ModifyModsResult,
 )
-from modrinth_diag_mcp.modrinth import ModrinthClient
+from modrinth_diag_mcp.modrinth import ModrinthClient, compute_compatibility_matrix
 from modrinth_diag_mcp.security import (
     AllowedRoots,
     resolve_game_dir,
@@ -402,37 +406,59 @@ async def modify_instance_mods(
                 )
             )
             if include_required_deps:
+                dep_queue: deque[tuple[dict[str, Any], str, int]] = deque([(vobj, act.target, 0)])
+                while dep_queue:
+                    curr_ver, curr_label, depth = dep_queue.popleft()
+                    for dep in curr_ver.get("dependencies") or []:
+                        dep_pid = dep.get("project_id")
+                        dep_type = dep.get("dependency_type")
+                        if not dep_pid:
+                            continue
+                        dep_pid_str = str(dep_pid)
+                        if dep_type == "incompatible":
+                            if dep_pid_str in installed_project_ids or dep_pid_str in queued_install_pids:
+                                warnings.append(
+                                    f"Incompatibility detected: '{curr_label}' declares conflict with project '{dep_pid_str}'."
+                                )
+                            continue
+                        if dep_type != "required" or depth >= 3:
+                            continue
+                        if dep_pid_str in installed_project_ids or dep_pid_str in queued_install_pids:
+                            continue
+                        try:
+                            dep_ver = await _resolve_target_version(
+                                client, dep_pid_str, dep.get("version_id"), mc_version, loader
+                            )
+                            dep_url, dep_file, dep_sha = _pick_primary_file(dep_ver)
+                            dep_dst = resolve_inside_dir(mods_dir, dep_file)
+                            queued_install_pids.add(dep_pid_str)
+                            planned.append(
+                                _PlannedOp(
+                                    ModAction(
+                                        op="install",
+                                        target=dep_pid_str,
+                                        version_id=str(dep_ver.get("id")),
+                                    ),
+                                    f"Install required dependency {dep_file} (for {curr_label}, version {dep_ver.get('version_number')})",
+                                    dest_path=dep_dst,
+                                    download_url=dep_url,
+                                    expected_sha512=dep_sha,
+                                )
+                            )
+                            dep_queue.append((dep_ver, dep_pid_str, depth + 1))
+                        except ToolError as exc:
+                            warnings.append(
+                                f"Could not auto-resolve required dependency '{dep_pid_str}' for '{curr_label}': {exc}"
+                            )
+            else:
                 for dep in vobj.get("dependencies") or []:
                     dep_pid = dep.get("project_id")
-                    if dep.get("dependency_type") != "required" or not dep_pid:
-                        continue
-                    dep_pid_str = str(dep_pid)
-                    if dep_pid_str in installed_project_ids or dep_pid_str in queued_install_pids:
-                        continue
-                    try:
-                        dep_ver = await _resolve_target_version(
-                            client, dep_pid_str, dep.get("version_id"), mc_version, loader
-                        )
-                        dep_url, dep_file, dep_sha = _pick_primary_file(dep_ver)
-                        dep_dst = resolve_inside_dir(mods_dir, dep_file)
-                        queued_install_pids.add(dep_pid_str)
-                        planned.append(
-                            _PlannedOp(
-                                ModAction(
-                                    op="install",
-                                    target=dep_pid_str,
-                                    version_id=str(dep_ver.get("id")),
-                                ),
-                                f"Install required dependency {dep_file} (for {act.target}, version {dep_ver.get('version_number')})",
-                                dest_path=dep_dst,
-                                download_url=dep_url,
-                                expected_sha512=dep_sha,
+                    if dep.get("dependency_type") == "incompatible" and dep_pid:
+                        dep_pid_str = str(dep_pid)
+                        if dep_pid_str in installed_project_ids or dep_pid_str in queued_install_pids:
+                            warnings.append(
+                                f"Incompatibility detected: '{act.target}' declares conflict with project '{dep_pid_str}'."
                             )
-                        )
-                    except ToolError as exc:
-                        warnings.append(
-                            f"Could not auto-resolve required dependency '{dep_pid_str}' for '{act.target}': {exc}"
-                        )
 
         elif act.op == "update":
             existing = _find_local_jar(
@@ -506,4 +532,232 @@ async def modify_instance_mods(
         applied_actions=applied_summaries,
         warnings=warnings,
         dry_run=False,
+    )
+
+
+async def check_instance_compatibility(
+    instance_path: str,
+    target_mc_version: str,
+    target_loader: str,
+    allowed_roots: AllowedRoots,
+    client: ModrinthClient,
+) -> CompatibilityMatrixResult:
+    """Check whether all Modrinth mods in a local instance can migrate to target MC version/loader."""
+    instance_dir = resolve_safe_path(instance_path, allowed_roots, must_exist=True)
+    if not instance_dir.is_dir():
+        raise ToolError(f"Instance path is not a directory: '{instance_dir}'.")
+
+    mods_dir = resolve_game_dir(instance_dir) / "mods"
+    if not mods_dir.is_dir():
+        raise ToolError(f"No mods/ directory found in '{instance_dir}'.")
+
+    active_jars = sorted(
+        (p for p in mods_dir.iterdir() if p.is_file() and p.name.endswith(".jar")),
+        key=lambda p: p.name.lower(),
+    )
+    if not active_jars:
+        return CompatibilityMatrixResult(
+            compatible=[],
+            missing_updates=[],
+            missing_dependencies=[],
+            explicit_incompatibilities=[],
+            unidentified_local_jars=[],
+        )
+
+    jar_hashes = [(jar, sha512_file(jar)) for jar in active_jars]
+    ver_map = await client.get_versions_by_hashes([h for _, h in jar_hashes])
+    project_ids: list[str] = []
+    unidentified: list[str] = []
+    for jar, digest in jar_hashes:
+        vobj = ver_map.get(digest)
+        if vobj and vobj.get("project_id"):
+            project_ids.append(str(vobj["project_id"]))
+        else:
+            unidentified.append(jar.name)
+
+    if not project_ids:
+        return CompatibilityMatrixResult(
+            compatible=[],
+            missing_updates=[],
+            missing_dependencies=[],
+            explicit_incompatibilities=[],
+            unidentified_local_jars=unidentified,
+        )
+
+    matrix = await compute_compatibility_matrix(
+        client,
+        projects=project_ids,
+        target_mc_version=target_mc_version,
+        target_loader=target_loader,
+    )
+    matrix.unidentified_local_jars = unidentified
+    return matrix
+
+
+def _update_instance_manifest_version(
+    instance_dir: Path,
+    target_mc_version: str,
+    target_loader: str,
+    warnings: list[str],
+) -> None:
+    profile_json = instance_dir / "profile.json"
+    if profile_json.is_file():
+        try:
+            data = json.loads(profile_json.read_text(encoding="utf-8"))
+            data["game_version"] = target_mc_version
+            data["loader"] = target_loader
+            profile_json.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            return
+        except (OSError, ValueError):
+            warnings.append("Failed to update profile.json metadata; update MC version in your launcher.")
+            return
+
+    mmc_pack = instance_dir / "mmc-pack.json"
+    if mmc_pack.is_file():
+        try:
+            data = json.loads(mmc_pack.read_text(encoding="utf-8"))
+            for comp in data.get("components") or []:
+                if comp.get("uid") == "net.minecraft":
+                    comp["version"] = target_mc_version
+            mmc_pack.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            warnings.append(
+                f"Updated net.minecraft to {target_mc_version} in mmc-pack.json; verify loader version in Prism Launcher."
+            )
+            return
+        except (OSError, ValueError):
+            warnings.append("Failed to update mmc-pack.json; update MC version in Prism Launcher.")
+            return
+
+    warnings.append(
+        f"Mods migrated for {target_mc_version} ({target_loader}), but launcher metadata (e.g. Modrinth App app.db) is read-only; switch the instance Minecraft version in your launcher UI."
+    )
+
+
+async def migrate_instance_version(
+    instance_path: str,
+    target_mc_version: str,
+    target_loader: str | None,
+    dry_run: bool,
+    disable_incompatible: bool,
+    allowed_roots: AllowedRoots,
+    client: ModrinthClient,
+) -> MigrationResult:
+    """Batch-migrate all Modrinth mods in an instance to a target MC version and loader."""
+    instance_dir = resolve_safe_path(instance_path, allowed_roots, must_exist=True)
+    if not instance_dir.is_dir():
+        raise ToolError(f"Instance path is not a directory: '{instance_dir}'.")
+
+    _cur_mc, cur_loader, _ = infer_instance_loader_and_version(instance_dir)
+    resolved_loader = (target_loader or cur_loader or "").strip().lower()
+    if not resolved_loader:
+        raise ToolError(
+            "Could not auto-detect loader for this instance; specify 'target_loader' explicitly (e.g. 'fabric', 'neoforge')."
+        )
+
+    mods_dir = resolve_game_dir(instance_dir) / "mods"
+    if not mods_dir.is_dir():
+        raise ToolError(f"No mods/ directory found in '{instance_dir}'.")
+
+    active_jars = sorted(
+        (p for p in mods_dir.iterdir() if p.is_file() and p.name.endswith(".jar")),
+        key=lambda p: p.name.lower(),
+    )
+    jar_hashes = [(jar, sha512_file(jar)) for jar in active_jars]
+    all_hashes = [h for _, h in jar_hashes]
+
+    ver_map = await client.get_versions_by_hashes(all_hashes) if all_hashes else {}
+    pids = [str(v["project_id"]) for v in ver_map.values() if v.get("project_id")]
+    projs = await client.get_projects(pids) if pids else {}
+    target_map = (
+        await client.get_updates_by_hashes(
+            list(ver_map.keys()),
+            loaders=[resolved_loader],
+            game_versions=[target_mc_version],
+        )
+        if ver_map
+        else {}
+    )
+
+    upgraded: list[MigratedMod] = []
+    blocked_mods: list[str] = []
+    disabled_mods: list[str] = []
+    unidentified_local_jars: list[str] = []
+    warnings: list[str] = []
+
+    downloads: list[tuple[Path, str, Path, str | None]] = []
+    to_disable: list[Path] = []
+
+    for jar, digest in jar_hashes:
+        cur_v = ver_map.get(digest)
+        if cur_v is None:
+            unidentified_local_jars.append(jar.name)
+            continue
+
+        pid = str(cur_v["project_id"])
+        slug = str((projs.get(pid) or {}).get("slug") or pid)
+        new_v = target_map.get(digest)
+        if new_v is None:
+            blocked_mods.append(slug)
+            if disable_incompatible:
+                to_disable.append(jar)
+                disabled_mods.append(f"{jar.name}.disabled")
+            continue
+
+        url, new_filename, new_sha = _pick_primary_file(new_v)
+        dst = resolve_inside_dir(mods_dir, new_filename)
+        upgraded.append(
+            MigratedMod(
+                slug=slug,
+                old_filename=jar.name,
+                new_filename=new_filename,
+                new_version=str(new_v.get("version_number") or new_v.get("id")),
+            )
+        )
+        if new_sha != digest or dst != jar:
+            downloads.append((jar, url, dst, new_sha))
+
+    if unidentified_local_jars:
+        warnings.append(
+            f"{len(unidentified_local_jars)} local-only JAR(s) not on Modrinth were left untouched."
+        )
+
+    if dry_run:
+        return MigrationResult(
+            snapshot_id="dry-run",
+            dry_run=True,
+            target_mc_version=target_mc_version,
+            target_loader=resolved_loader,
+            upgraded=upgraded,
+            blocked_mods=blocked_mods,
+            disabled_mods=disabled_mods,
+            unidentified_local_jars=unidentified_local_jars,
+            warnings=warnings,
+        )
+
+    snapshot_id = create_snapshot(
+        instance_dir,
+        reason=f"migrate_instance_version:{target_mc_version}-{resolved_loader}",
+    )
+
+    for old_jar, url, dst, new_sha in downloads:
+        await client.download_verified_file(url, new_sha, dst)
+        if old_jar != dst and old_jar.exists():
+            old_jar.unlink()
+
+    for jar in to_disable:
+        if jar.exists():
+            jar.replace(jar.with_name(jar.name + ".disabled"))
+
+    _update_instance_manifest_version(instance_dir, target_mc_version, resolved_loader, warnings)
+
+    return MigrationResult(
+        snapshot_id=snapshot_id,
+        dry_run=False,
+        target_mc_version=target_mc_version,
+        target_loader=resolved_loader,
+        upgraded=upgraded,
+        blocked_mods=blocked_mods,
+        disabled_mods=disabled_mods,
+        unidentified_local_jars=unidentified_local_jars,
+        warnings=warnings,
     )

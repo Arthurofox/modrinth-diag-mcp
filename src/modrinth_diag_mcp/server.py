@@ -23,6 +23,7 @@ from modrinth_diag_mcp.models import (
     EditConfigResult,
     InspectModsResult,
     InstanceListResult,
+    MigrationResult,
     ModAction,
     ModConfigResult,
     ModifyModsResult,
@@ -38,7 +39,13 @@ from modrinth_diag_mcp.modrinth import (
     compute_compatibility_matrix,
 )
 from modrinth_diag_mcp.mutations import (
+    check_instance_compatibility,
+)
+from modrinth_diag_mcp.mutations import (
     edit_mod_config as run_edit_mod_config,
+)
+from modrinth_diag_mcp.mutations import (
+    migrate_instance_version as run_migrate_instance_version,
 )
 from modrinth_diag_mcp.mutations import (
     modify_instance_mods as run_modify_instance_mods,
@@ -139,11 +146,26 @@ def create_server(
 
     @mcp.tool()
     async def check_compatibility_matrix(
-        projects: list[str],
         target_mc_version: str,
         target_loader: str,
+        projects: list[str] | None = None,
+        instance_path: str | None = None,
     ) -> CompatibilityMatrixResult:
-        """Deterministically check version availability, missing required deps, and incompatibilities."""
+        """Deterministically check version availability, missing required deps, and incompatibilities for projects or a local instance."""
+        if instance_path is not None:
+            if mode == "remote":
+                raise ToolError(
+                    "Filesystem access via 'instance_path' is disabled in remote mode; pass 'projects' instead."
+                )
+            return await check_instance_compatibility(
+                instance_path=instance_path,
+                target_mc_version=target_mc_version,
+                target_loader=target_loader,
+                allowed_roots=roots,
+                client=client,
+            )
+        if not projects:
+            raise ToolError("Provide either 'projects' or (in local mode) 'instance_path'.")
         return await compute_compatibility_matrix(
             client=client,
             projects=projects,
@@ -261,6 +283,25 @@ def create_server(
             allowed_roots=roots,
             client=client,
             include_required_deps=include_required_deps,
+        )
+
+    @mcp.tool()
+    async def migrate_instance_version(
+        instance_path: str,
+        target_mc_version: str,
+        target_loader: str | None = None,
+        dry_run: bool = True,
+        disable_incompatible: bool = False,
+    ) -> MigrationResult:
+        """Batch-migrate an instance's mods to a target Minecraft version and loader with automatic snapshot backup."""
+        return await run_migrate_instance_version(
+            instance_path=instance_path,
+            target_mc_version=target_mc_version,
+            target_loader=target_loader,
+            dry_run=dry_run,
+            disable_incompatible=disable_incompatible,
+            allowed_roots=roots,
+            client=client,
         )
 
     @mcp.tool()
