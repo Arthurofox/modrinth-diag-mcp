@@ -27,6 +27,62 @@ def test_parse_spark_json_fixture() -> None:
     assert top.percent_tick == 62.0
 
 
+def test_parse_spark_json_children_refs_and_times_format() -> None:
+    """Verify Spark v2 flat childrenRefs pool with time=0 and non-empty times[]."""
+    data = {
+        "metadata": {
+            "platformStatistics": {
+                "tps": {"last1m": 19.31},
+                "mspt": {"last1m": {"percentile95": 2.29}},
+            }
+        },
+        "classSources": {
+            "com.seibel.distanthorizons.core.render.LodRenderer": "distanthorizons",
+        },
+        "threads": [
+            {
+                "name": "Render thread",
+                "time": 0,
+                "times": [1000.0],
+                "childrenRefs": [2],
+                "children": [
+                    {
+                        "className": "com.seibel.distanthorizons.core.render.LodRenderer",
+                        "methodName": "render",
+                        "time": 0,
+                        "times": [700.0],
+                        "childrenRefs": [],
+                        "children": [],
+                    },
+                    {
+                        "className": "net.minecraft.client.Minecraft",
+                        "methodName": "runTick",
+                        "time": 0,
+                        "times": [300.0],
+                        "childrenRefs": [],
+                        "children": [],
+                    },
+                    {
+                        "className": "java.lang.Thread",
+                        "methodName": "run",
+                        "time": 0,
+                        "times": [1000.0],
+                        "childrenRefs": [0, 1],
+                        "children": [],
+                    },
+                ],
+            }
+        ],
+    }
+    res = parse_spark_json(data)
+    assert res.tps_avg == 19.31
+    assert res.mspt_p95 == 2.29
+    assert len(res.top_tick_consumers) == 2
+    assert res.top_tick_consumers[0].mod_id == "distanthorizons"
+    assert res.top_tick_consumers[0].method == "LodRenderer.render"
+    assert res.top_tick_consumers[0].percent_tick == 70.0
+
+
 async def test_analyze_spark_source_remote_url_and_mode_guards(tmp_path: Path) -> None:
     payload = SPARK_FIXTURE.read_bytes()
 

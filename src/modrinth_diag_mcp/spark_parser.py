@@ -73,35 +73,71 @@ def _infer_mod_id(class_name: str, class_sources: dict[str, str]) -> str:
 
 
 def _node_time(node: dict[str, Any]) -> float:
-    val = node.get("time")
-    if isinstance(val, (int, float)):
-        return float(val)
     times = node.get("times")
     if isinstance(times, list) and times:
         return float(sum(t for t in times if isinstance(t, (int, float))))
+    val = node.get("time")
+    if isinstance(val, (int, float)):
+        return float(val)
     return 0.0
 
 
 def _collect_self_times(
-    node: dict[str, Any],
+    thread: dict[str, Any],
     totals: dict[tuple[str, str], float],
     class_sources: dict[str, str],
 ) -> None:
-    children = node.get("children") or []
-    total_t = _node_time(node)
-    children_t = sum(_node_time(c) for c in children)
-    self_t = max(0.0, total_t - children_t)
+    """Walk either Spark's flat childrenRefs pool or nested children tree iteratively."""
+    pool = thread.get("children") or []
+    root_refs = thread.get("childrenRefs") or []
 
-    cls = str(node.get("className") or "")
-    method = str(node.get("methodName") or "")
-    if cls and method and self_t > 0:
-        mod_id = _infer_mod_id(cls, class_sources)
-        simple_cls = cls.rsplit(".", 1)[-1]
-        key = (mod_id, f"{simple_cls}.{method}")
-        totals[key] = totals.get(key, 0.0) + self_t
+    if root_refs and isinstance(pool, list):
+        stack: list[int] = [int(r) for r in root_refs if isinstance(r, int) and 0 <= r < len(pool)]
+        visited: set[int] = set()
+        while stack:
+            idx = stack.pop()
+            if idx in visited:
+                continue
+            visited.add(idx)
+            node = pool[idx]
+            child_refs = [
+                int(r)
+                for r in (node.get("childrenRefs") or [])
+                if isinstance(r, int) and 0 <= r < len(pool)
+            ]
+            total_t = _node_time(node)
+            children_t = sum(_node_time(pool[r]) for r in child_refs)
+            self_t = max(0.0, total_t - children_t)
 
-    for child in children:
-        _collect_self_times(child, totals, class_sources)
+            cls = str(node.get("className") or "")
+            method = str(node.get("methodName") or "")
+            if cls and method and self_t > 0:
+                mod_id = _infer_mod_id(cls, class_sources)
+                simple_cls = cls.rsplit(".", 1)[-1]
+                key = (mod_id, f"{simple_cls}.{method}")
+                totals[key] = totals.get(key, 0.0) + self_t
+
+            stack.extend(child_refs)
+        return
+
+    # Fallback for nested children JSON format.
+    node_stack: list[dict[str, Any]] = [thread]
+    while node_stack:
+        node = node_stack.pop()
+        children = node.get("children") or []
+        total_t = _node_time(node)
+        children_t = sum(_node_time(c) for c in children)
+        self_t = max(0.0, total_t - children_t)
+
+        cls = str(node.get("className") or "")
+        method = str(node.get("methodName") or "")
+        if cls and method and self_t > 0:
+            mod_id = _infer_mod_id(cls, class_sources)
+            simple_cls = cls.rsplit(".", 1)[-1]
+            key = (mod_id, f"{simple_cls}.{method}")
+            totals[key] = totals.get(key, 0.0) + self_t
+
+        node_stack.extend(c for c in children if isinstance(c, dict))
 
 
 def parse_spark_json(data: dict[str, Any]) -> SparkAnalysisResult:

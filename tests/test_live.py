@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 import anyio
+import httpx
 import pytest
 from mcp.client import Client
 from mcp.client.stdio import StdioServerParameters
@@ -23,6 +24,7 @@ from modrinth_diag_mcp.modrinth import ModrinthClient, compute_compatibility_mat
 from modrinth_diag_mcp.mutations import modify_instance_mods
 from modrinth_diag_mcp.security import AllowedRoots
 from modrinth_diag_mcp.snapshots import restore_snapshot
+from modrinth_diag_mcp.spark_parser import analyze_spark_source
 
 pytestmark = pytest.mark.live
 
@@ -208,3 +210,19 @@ async def test_live_local_stdio_subprocess(tmp_path: Path) -> None:
         )
         assert not searched.is_error
         assert any(r["slug"] == "sodium" for r in searched.structured_content["results"])
+
+
+async def test_live_spark_profile_url() -> None:
+    async with httpx.AsyncClient(
+        headers={"User-Agent": "modrinth-diag-mcp/0.1.0", "Accept": "application/json"},
+        timeout=20.0,
+    ) as http_client:
+        res = await analyze_spark_source(
+            "https://spark.lucko.me/j4sFYLToFH",
+            mode="remote",
+            allowed_roots=None,
+            http_client=http_client,
+        )
+        assert res.tps_avg > 0
+        assert res.mspt_p95 > 0
+        assert len(res.top_tick_consumers) > 0
