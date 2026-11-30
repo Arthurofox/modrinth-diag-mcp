@@ -1,0 +1,15 @@
+---- Minecraft Crash Report ----
+// Why did you do that?
+
+Time: 2026-11-29 22:14:03
+Description: Initializing game
+
+java.lang.RuntimeException: Mixin transformation of net.minecraft.class_761 failed
+	at net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.getPostMixinClassByteArray(KnotClassDelegate.java:427)
+	at net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.tryLoadClass(KnotClassDelegate.java:323)
+	at net.minecraft.client.main.Main.main(Main.java:211)
+Caused by: org.spongepowered.asm.mixin.transformer.throwables.MixinTransformerError: An unexpected critical error was encountered
+	at org.spongepowered.asm.mixin.transformer.MixinProcessor.applyMixins(MixinProcessor.java:392)
+Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Callback method onRenderWorld(Lnet/minecraft/class_4587;)V in indium.mixins.json:WorldRendererMixin from mod indium failed injection check, (0/1) succeeded. Scanned 1 target(s). Using refmap indium-refmap.json
+	at org.spongepowered.asm.mixin.injection.struct.InjectionInfo.postInject(InjectionInfo.java:468)
+	at me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer.setupTerrain(SodiumWorldRenderer.java:180)

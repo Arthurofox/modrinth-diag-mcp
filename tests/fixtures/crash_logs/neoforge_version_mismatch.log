@@ -1,0 +1,6 @@
+[22:20:01] [modloading-worker-0/ERROR]: Failed to create mod instance. ModID: create, class com.simibubi.create.Create
+net.neoforged.fml.ModLoadingException: Mod 'Create' (create) encountered an error during the common_setup event phase
+	at net.neoforged.fml.javafmlmod.FMLModContainer.acceptEvent(FMLModContainer.java:120)
+Caused by: java.lang.NoSuchMethodError: 'void com.jozufozu.flywheel.api.FlywheelWorld.setSectionDirty(long)'
+	at com.simibubi.create.content.kinetics.base.KineticBlockEntity.tick(KineticBlockEntity.java:94)
+	at net.neoforged.bus.EventBus.post(EventBus.java:315)

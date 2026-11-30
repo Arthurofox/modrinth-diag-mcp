@@ -1,0 +1,8 @@
+---- Minecraft Crash Report ----
+Time: 2026-11-29 22:25:11
+Description: Exception in server tick loop
+
+java.lang.OutOfMemoryError: Java heap space
+	at java.base/java.util.Arrays.copyOf(Arrays.java:3512)
+	at com.ishland.c2me.opts.chunkio.common.async.ChunkDataBuffer.allocate(ChunkDataBuffer.java:44)
+	at net.minecraft.server.MinecraftServer.tickServer(MinecraftServer.java:912)

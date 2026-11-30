@@ -1,0 +1,6 @@
+[22:31:55] [Server thread/ERROR]: Encountered an unexpected exception
+net.minecraft.util.ReportedException: Ticking entity
+	at net.minecraft.server.MinecraftServer.tickChildren(MinecraftServer.java:1022)
+Caused by: java.lang.NullPointerException: Cannot invoke "net.minecraft.world.item.ItemStack.getItem()" because "stack" is null
+	at dev.example.custommod.entity.CustomGolem.tick(CustomGolem.java:78)
+	at net.minecraft.server.level.ServerLevel.tickNonPassenger(ServerLevel.java:741)

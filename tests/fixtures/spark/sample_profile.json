@@ -1,0 +1,53 @@
+{
+  "metadata": {
+    "platformStatistics": {
+      "tps": {
+        "last1m": 14.25,
+        "last5m": 15.80
+      },
+      "mspt": {
+        "last1m": {
+          "median": 52.1,
+          "percentile95": 78.4
+        }
+      }
+    }
+  },
+  "classSources": {
+    "com.simibubi.create.content.kinetics.base.KineticBlockEntity": "create",
+    "me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer": "sodium"
+  },
+  "threads": [
+    {
+      "name": "Server thread",
+      "time": 1000.0,
+      "children": [
+        {
+          "className": "net.minecraft.server.MinecraftServer",
+          "methodName": "tickServer",
+          "time": 1000.0,
+          "children": [
+            {
+              "className": "com.simibubi.create.content.kinetics.base.KineticBlockEntity",
+              "methodName": "tick",
+              "time": 620.0,
+              "children": []
+            },
+            {
+              "className": "me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer",
+              "methodName": "updateChunks",
+              "time": 230.0,
+              "children": []
+            },
+            {
+              "className": "net.minecraft.server.level.ServerLevel",
+              "methodName": "tick",
+              "time": 150.0,
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

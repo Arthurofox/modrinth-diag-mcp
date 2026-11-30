@@ -1,0 +1,5 @@
+[22:28:04] [main/ERROR]: Mod resolution failed
+net.fabricmc.loader.impl.discovery.ModResolutionException: Mod resolution encountered an incompatible mod set!
+	 - Mod 'Iris' (iris) 1.7.5 is incompatible with version 0.5.8 of mod 'Sodium' (sodium), but a matching version is present: 0.5.8!
+	 - Mod 'Sodium' (sodium) 0.5.8 requires version 1.20.4 of minecraft, which is not satisfied!
+	at net.fabricmc.loader.impl.discovery.ModResolver.findCompatibleSet(ModResolver.java:180)

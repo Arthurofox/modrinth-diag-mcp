@@ -1,0 +1,144 @@
+"""Tests for dry_run mutations, SHA-512 verification, snapshot rollback, and O(log n) bisection."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+
+from modrinth_diag_mcp.bisector import bisect_crash
+from modrinth_diag_mcp.models import ModAction
+from modrinth_diag_mcp.modrinth import ModrinthClient
+from modrinth_diag_mcp.mutations import modify_instance_mods
+from modrinth_diag_mcp.security import AllowedRoots
+from modrinth_diag_mcp.snapshots import restore_snapshot
+from tests.conftest import MockModrinthState, make_fabric_jar
+
+
+def _make_instance(root: Path, name: str = "Pack") -> Path:
+    inst = root / name
+    (inst / "mods").mkdir(parents=True)
+    (inst / "config").mkdir(parents=True)
+    (inst / "profile.json").write_text(
+        json.dumps(
+            {
+                "name": name,
+                "game_version": "1.21.1",
+                "loader": "fabric",
+                "loader_version": "0.16.5",
+            }
+        ),
+        encoding="utf-8",
+    )
+    return inst
+
+
+async def test_modify_instance_mods_dry_run_apply_and_rollback(
+    sandbox_roots: tuple[Path, AllowedRoots],
+    mock_modrinth_state: MockModrinthState,
+    mock_modrinth_client: ModrinthClient,
+) -> None:
+    root, roots = sandbox_roots
+    inst = _make_instance(root, "MutPack")
+    mods_dir = inst / "mods"
+    cfg_file = inst / "config" / "options.toml"
+    cfg_file.write_text("vsync = true\n", encoding="utf-8")
+
+    make_fabric_jar(mods_dir / "mod_a.jar", "mod_a", "Mod A")
+    (mods_dir / "mod_b.jar.disabled").write_bytes(b"mod-b")
+
+    # Prepare new Modrinth mod for install.
+    new_jar_bytes = b"new-mod-jar-bytes"
+    mock_modrinth_state.add_project("P_NEW", "newmod", "New Mod")
+    mock_modrinth_state.add_version(
+        version_id="V_NEW",
+        project_id="P_NEW",
+        version_number="1.2.3",
+        game_versions=["1.21.1"],
+        loaders=["fabric"],
+        filename="newmod-1.2.3.jar",
+        jar_bytes=new_jar_bytes,
+    )
+
+    actions = [
+        ModAction(op="disable", target="mod_a"),
+        ModAction(op="enable", target="mod_b.jar.disabled"),
+        ModAction(op="install", target="newmod"),
+    ]
+
+    dry = await modify_instance_mods(str(inst), actions, dry_run=True, allowed_roots=roots, client=mock_modrinth_client)
+    assert dry.dry_run is True
+    assert dry.snapshot_id == "dry-run"
+    assert (mods_dir / "mod_a.jar").exists()
+    assert not (mods_dir / "newmod-1.2.3.jar").exists()
+
+    applied = await modify_instance_mods(str(inst), actions, dry_run=False, allowed_roots=roots, client=mock_modrinth_client)
+    assert applied.dry_run is False
+    assert applied.snapshot_id != "dry-run"
+    assert (mods_dir / "mod_a.jar.disabled").exists()
+    assert (mods_dir / "mod_b.jar").exists()
+    assert (mods_dir / "newmod-1.2.3.jar").read_bytes() == new_jar_bytes
+
+    # Also mutate config before rollback to prove config/ is restored too.
+    cfg_file.write_text("vsync = false\n", encoding="utf-8")
+    rb = restore_snapshot(inst, applied.snapshot_id)
+    assert rb.restored is True
+    assert rb.files_reverted >= 4
+    assert (mods_dir / "mod_a.jar").exists()
+    assert (mods_dir / "mod_b.jar.disabled").exists()
+    assert not (mods_dir / "newmod-1.2.3.jar").exists()
+    assert cfg_file.read_text(encoding="utf-8") == "vsync = true\n"
+
+
+def test_bisect_crash_full_binary_search_and_abort(
+    sandbox_roots: tuple[Path, AllowedRoots],
+) -> None:
+    root, roots = sandbox_roots
+    inst = _make_instance(root, "BisectPack")
+    mods_dir = inst / "mods"
+
+    make_fabric_jar(mods_dir / "00_fabric-api.jar", "fabric-api", "Fabric API")
+    suspect_names = [f"mod_{i:02d}.jar" for i in range(8)]
+    for idx, fname in enumerate(suspect_names):
+        make_fabric_jar(mods_dir / fname, f"mod_{idx:02d}", f"Mod {idx}")
+    # Pre-existing disabled mod should never be re-enabled by bisect.
+    (mods_dir / "pre_disabled.jar.disabled").write_bytes(b"keep-disabled")
+
+    culprit = "mod_05.jar"
+
+    def is_crashing_now() -> bool:
+        return (mods_dir / culprit).is_file()
+
+    res = bisect_crash(str(inst), "start", ["fabric-api"], roots)
+    assert res.step == 1
+    assert res.remaining_suspects == 8
+    assert res.culprit_found is None
+    assert (mods_dir / "00_fabric-api.jar").is_file()
+    assert (mods_dir / "pre_disabled.jar.disabled").is_file()
+
+    steps = 1
+    while res.culprit_found is None:
+        assert (mods_dir / "00_fabric-api.jar").is_file()
+        action = "report_crashed" if is_crashing_now() else "report_worked"
+        res = bisect_crash(str(inst), action, [], roots)
+        steps += 1
+        assert steps <= 5
+
+    assert res.culprit_found == culprit
+    # Snapshot should be automatically restored when culprit is isolated.
+    for fname in suspect_names:
+        assert (mods_dir / fname).is_file()
+    assert (mods_dir / "pre_disabled.jar.disabled").is_file()
+
+    # Test abort path restores original state mid-bisect.
+    res_start2 = bisect_crash(str(inst), "start", ["fabric-api"], roots)
+    assert len(res_start2.current_disabled_batch) == 4
+    aborted = bisect_crash(str(inst), "abort", [], roots)
+    assert aborted.remaining_suspects == 0
+    for fname in suspect_names:
+        assert (mods_dir / fname).is_file()
+
+    with pytest.raises(ToolError, match="No active bisect session"):
+        bisect_crash(str(inst), "report_crashed", [], roots)
