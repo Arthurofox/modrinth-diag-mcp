@@ -179,6 +179,7 @@ def _detect_atlauncher(instance_dir: Path) -> InstanceInfo | None:
     name = str(launcher_block.get("name") or data.get("name") or instance_dir.name)
     mc_version = str(
         data.get("id")
+        or data.get("inheritsFrom")
         or data.get("minecraft")
         or data.get("gameVersion")
         or launcher_block.get("minecraft")

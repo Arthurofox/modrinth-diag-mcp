@@ -54,6 +54,7 @@ def default_launcher_roots() -> list[Path]:
                 xdg_config / "ModrinthApp",
                 home / "curseforge" / "minecraft" / "Instances",
                 xdg_data / "ATLauncher" / "instances",
+                home / ".var" / "app" / "com.atlauncher.ATLauncher" / "data" / "instances",
                 home / ".minecraft",
             ]
         )
