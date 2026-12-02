@@ -4,6 +4,7 @@
 [![Python](https://img.shields.io/pypi/pyversions/modrinth-mcp)](https://pypi.org/project/modrinth-mcp/)
 [![License](https://img.shields.io/github/license/Arthurofox/modrinth-mcp)](https://github.com/Arthurofox/modrinth-mcp/blob/main/LICENSE)
 [![Arthurofox/modrinth-mcp MCP server](https://glama.ai/mcp/servers/Arthurofox/modrinth-mcp/badges/score.svg)](https://glama.ai/mcp/servers/Arthurofox/modrinth-mcp)
+[![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/arthurofox/modrinth-mcp)
 
 Connect Claude, Cursor, or Windsurf to Modrinth and your local Minecraft instances. Parse crash logs and Spark profiles with deterministic rules, inspect installed JARs, migrate modpacks between Minecraft versions, export `.mrpack` archives, and bisect crashes in $O(\log n)$ steps.
 
